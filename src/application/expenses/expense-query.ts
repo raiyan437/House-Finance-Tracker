@@ -9,6 +9,7 @@ import type {
 import type { ExpenseIconCategory } from "@/domain/expenses/expense-icon-category";
 
 export type ExpenseSortOrder = "newest" | "oldest";
+export const EXPENSES_PER_PAGE = 10;
 
 export interface ExpenseListPayer {
   readonly userId: UserId;

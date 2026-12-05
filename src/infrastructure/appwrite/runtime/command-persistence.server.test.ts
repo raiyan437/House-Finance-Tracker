@@ -860,6 +860,23 @@ describe("trusted Appwrite command kernel", () => {
       expect(persistence.lastR3StagedOperations.createExpense).toBe(8);
     });
 
+    it("includes existing carried amounts in the financial write gate", async () => {
+      reader.seed("carried_expense_balances", [
+        { $id: "carry-leader", householdId: String(HH), memberId: String(LEADER), amountPoisha: "201", updatedAt: T1 },
+        { $id: "carry-john", householdId: String(HH), memberId: String(JOHN), amountPoisha: "-200", updatedAt: T1 },
+      ]);
+      const expense = expenseRecord("e_carry_invalid");
+      const idempotency = expenseDescriptor("e_carry_invalid");
+
+      await expect(persistence.createExpense({
+        expense, actorId: LEADER, commandId: idempotency.commandId,
+        receipts: [], auditEvent: expenseAudit("e_carry_invalid"), idempotency,
+      })).rejects.toMatchObject({ code: "BALANCE_SHEET_NOT_ZERO_SUM" });
+
+      expect(await reader.getRow("expenses", "e_carry_invalid")).toBeUndefined();
+      expect(reader.table("command_outcomes")).toHaveLength(0);
+    });
+
     it("measures the worst-case Card-switch edit and Card-linked soft delete", async () => {
       reader.seed("cards", [
         {
@@ -948,7 +965,7 @@ describe("trusted Appwrite command kernel", () => {
       })).rejects.toMatchObject({ code: "COMMANDS_UNAVAILABLE" });
     });
 
-    it("allows an old Expense name edit but rejects changing it to another out-of-window date", async () => {
+    it("rejects direct edits to Household Expenses outside the retained date window", async () => {
       const original = expenseRecord("e_historical");
       await persistence.createExpense({
         expense: original, actorId: LEADER, commandId: expenseDescriptor("e_historical").commandId,
@@ -965,33 +982,17 @@ describe("trusted Appwrite command kernel", () => {
         revision: 2,
         updatedAt: isoInstant("2026-08-26T10:00:00.000Z"),
       };
-      await runWithCommandEnvelope(
+      await expect(runWithCommandEnvelope(
         { commandType: "edit-expense", commandId: "k_edit_historical", intentSeed: { expenseId: "e_historical", name: renamed.name } },
         () => persistence.editExpense({
           expectedExpenseId: historical.expenseId, actorId: LEADER, commandId: commandId("k_edit_historical"),
           expense: renamed, expectedRevision: 1, backdatedConfirmationApplicable: false,
           auditEvents: [{ ...expenseAudit("e_historical", "edited", renamed.updatedAt), auditEventId: auditEventId("a_e_historical_renamed") }],
         }),
-      );
+      )).rejects.toMatchObject({ code: "NOT_FOUND" });
       expect(await reader.getRow("expenses", "e_historical")).toMatchObject({
-        name: "Historical renamed", expenseDate: "2026-05-31", revision: 2,
+        name: "Shared lunch", expenseDate: "2026-05-31", revision: 1,
       });
-
-      const changedDate: Expense = {
-        ...renamed,
-        expenseDate: expenseDate("2026-05-30"),
-        revision: 3,
-        updatedAt: isoInstant("2026-08-26T11:00:00.000Z"),
-      };
-      await expect(runWithCommandEnvelope(
-        { commandType: "edit-expense", commandId: "k_edit_historical_date", intentSeed: { expenseId: "e_historical", expenseDate: changedDate.expenseDate } },
-        () => persistence.editExpense({
-          expectedExpenseId: historical.expenseId, actorId: LEADER, commandId: commandId("k_edit_historical_date"),
-          expense: changedDate, expectedRevision: 2, backdatedConfirmationApplicable: false,
-          auditEvents: [{ ...expenseAudit("e_historical", "edited", changedDate.updatedAt), auditEventId: auditEventId("a_e_historical_date") }],
-        }),
-      )).rejects.toMatchObject({ code: "EXPENSE_DATE_OUTSIDE_ALLOWED_WINDOW" });
-      expect(await reader.getRow("expenses", "e_historical")).toMatchObject({ expenseDate: "2026-05-31", revision: 2 });
     });
 
     it("enforces revision OCC and the Confirmed-Settlement financial lock while allowing name-only edit", async () => {

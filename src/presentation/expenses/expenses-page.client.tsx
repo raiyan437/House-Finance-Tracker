@@ -5,10 +5,12 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { Banknote, ChevronLeft, ChevronRight, CreditCard, MessageCircle, Plus } from "lucide-react";
 
-import { tryCalendarMonth } from "@/application/analytics/calendar-month";
-import { applyExpenseListQuery, defaultExpenseListQuery, type ExpenseListQuery, type ExpenseListRow } from "@/application/expenses/expense-query";
+import { calendarMonth, previousCalendarMonth, tryCalendarMonth } from "@/application/analytics/calendar-month";
+import { applyExpenseListQuery, defaultExpenseListQuery, EXPENSES_PER_PAGE, type ExpenseListQuery, type ExpenseListRow } from "@/application/expenses/expense-query";
 import type { ExpenseMemberView, ExpenseView } from "@/application/services/application-services";
 import { Button } from "@/components/ui/button";
+import { businessDateAt, expenseDateWindowForBusinessDate } from "@/domain/dates/business-calendar";
+import { isoInstant } from "@/domain/shared/instant";
 import { MemberAvatar } from "@/presentation/components/member-avatar";
 import { ErrorState, LoadingState } from "@/presentation/components/async-state";
 import { Surface } from "@/presentation/components/surface";
@@ -16,16 +18,15 @@ import { formatBdt } from "@/presentation/finance/format-bdt";
 import { useApplicationRuntime } from "@/presentation/runtime/application-runtime-context";
 import { PageContainer } from "@/presentation/shell/page-container";
 import { PageHeader } from "@/presentation/shell/page-header";
-import { currentLocalMonth, formatExpenseDate } from "./expense-ui";
+import { formatExpenseDate } from "./expense-ui";
 import { ExpenseSemanticIcon } from "./expense-icon";
 import { ExpenseSettlementStatusIndicator } from "./expense-settlement-status";
 import { ExpenseFilters } from "./expense-filters";
 
-const EXPENSES_PER_PAGE = 8;
 const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"] as const;
 
 function expenseListTitle(month: ExpenseListQuery["month"]): string {
-  if (month === "all") return "All Expenses";
+  if (month === "all") return "Recent Expenses";
   return `${MONTH_NAMES[Number(month.slice(5, 7)) - 1] ?? month} Expenses`;
 }
 
@@ -44,7 +45,9 @@ export function ExpensesPageClient() {
   const runtime = useApplicationRuntime();
   const searchParams = useSearchParams();
   const monthValues = searchParams.getAll("month");
-  const initialMonth = monthValues.length === 1 ? tryCalendarMonth(monthValues[0]) ?? currentLocalMonth() : currentLocalMonth();
+  const [businessDate, setBusinessDate] = useState(() => businessDateAt(isoInstant(new Date().toISOString())));
+  const currentMonth = calendarMonth(businessDate.slice(0, 7));
+  const initialMonth = monthValues.length === 1 ? tryCalendarMonth(monthValues[0]) ?? currentMonth : currentMonth;
   const [expenses, setExpenses] = useState<readonly ExpenseView[]>([]);
   const [members, setMembers] = useState<readonly ExpenseMemberView[]>([]);
   const [query, setQuery] = useState<ExpenseListQuery>(() => defaultExpenseListQuery(initialMonth));
@@ -60,17 +63,22 @@ export function ExpensesPageClient() {
     void Promise.all([
       runtime.expenseActions.listExpenses(household.householdId),
       runtime.expenseActions.listMembers(household.householdId),
-    ]).then(([nextExpenses, nextMembers]) => {
+      runtime.expenseActions.getCurrentBusinessDate(),
+    ]).then(([nextExpenses, nextMembers, nextBusinessDate]) => {
       if (!active) return;
       setExpenses(nextExpenses);
       setMembers(nextMembers);
+      setBusinessDate(nextBusinessDate);
       setStatus("ready");
     }).catch(() => active && setStatus("error"));
     return () => { active = false; };
   }, [household, reloadTick, runtime]);
 
   const memberById = useMemo(() => new Map(members.map((member) => [member.userId, member])), [members]);
-  const rows = useMemo<readonly ExpenseListRow[]>(() => expenses.map(({ expense, settlementStatus, commentCount }) => {
+  const { earliestAllowedDate, latestAllowedDate } = expenseDateWindowForBusinessDate(businessDate);
+  const rows = useMemo<readonly ExpenseListRow[]>(() => expenses.filter(({ expense }) =>
+    expense.expenseDate >= earliestAllowedDate && expense.expenseDate <= latestAllowedDate,
+  ).map(({ expense, settlementStatus, commentCount }) => {
     const payer = memberById.get(expense.payerId);
     return {
       expenseId: expense.expenseId,
@@ -87,16 +95,19 @@ export function ExpensesPageClient() {
       manual: Boolean(expense.manualSource),
       participantCount: expense.allocations.length,
     };
-  }), [expenses, memberById]);
-  const visibleRows = useMemo(() => applyExpenseListQuery(rows, query), [query, rows]);
+  }), [earliestAllowedDate, expenses, latestAllowedDate, memberById]);
+  const previousMonth = previousCalendarMonth(currentMonth);
+  const months: readonly string[] = [currentMonth, previousMonth, previousCalendarMonth(previousMonth)];
+  const selectedMonth = query.month === "all" || months.includes(query.month) ? query.month : currentMonth;
+  const activeQuery = useMemo(() => ({ ...query, month: selectedMonth }), [query, selectedMonth]);
+  const visibleRows = useMemo(() => applyExpenseListQuery(rows, activeQuery), [activeQuery, rows]);
   const pageCount = Math.max(1, Math.ceil(visibleRows.length / EXPENSES_PER_PAGE));
   const safePage = Math.min(page, pageCount);
   const pagedRows = useMemo(() => visibleRows.slice((safePage - 1) * EXPENSES_PER_PAGE, safePage * EXPENSES_PER_PAGE), [safePage, visibleRows]);
-  const months = useMemo(() => [...new Set([currentLocalMonth(), ...rows.map((row) => row.expenseDate.slice(0, 7))])].sort().reverse(), [rows]);
   const payers = useMemo(() => [...new Map(rows.map((row) => [row.payer.userId, row.payer])).values()].sort((a, b) => a.displayName.localeCompare(b.displayName)), [rows]);
 
   const updateQuery = (update: (current: ExpenseListQuery) => ExpenseListQuery) => {
-    setQuery(update);
+    setQuery(update(activeQuery));
     setPage(1);
   };
 
@@ -104,11 +115,11 @@ export function ExpensesPageClient() {
     <PageContainer>
       <PageHeader
         action={<Button asChild className="h-[46px] w-full rounded-xl sm:w-44"><Link href="/expenses/new"><Plus /> Add Expense</Link></Button>}
-        description="Review household spending by the date it happened."
+        description="Review household spending for the current month and the previous two months."
         title="Expenses"
       />
 
-      <ExpenseFilters query={query} months={months} payers={payers} updateQuery={updateQuery} />
+      <ExpenseFilters query={activeQuery} months={months} payers={payers} updateQuery={updateQuery} />
 
       {status === "loading" ? <LoadingState className="mt-6" label="Loading expenses" /> : null}
       {status === "error" ? (
@@ -127,14 +138,14 @@ export function ExpensesPageClient() {
         <Surface className="mt-6 py-12 text-center">
           <h2 className="panel-title">No matching expenses</h2>
           <p className="mt-2 text-sm text-text-secondary">No expenses match the current search and filters.</p>
-          <Button className="mt-5 w-full rounded-xl sm:w-fit" variant="outline" onClick={() => updateQuery(() => defaultExpenseListQuery(currentLocalMonth()))}>Clear Filters</Button>
+          <Button className="mt-5 w-full rounded-xl sm:w-fit" variant="outline" onClick={() => updateQuery(() => defaultExpenseListQuery(currentMonth))}>Clear Filters</Button>
         </Surface>
       ) : null}
 
       {status === "ready" && visibleRows.length > 0 ? (
         <Surface className="mt-6 overflow-hidden shadow-none" padding="none">
           <div className="flex min-h-[62px] items-center justify-between gap-4 border-b px-5">
-            <div><h2 aria-label="Monthly spending list" className="panel-title">{expenseListTitle(query.month)}</h2><p aria-live="polite" className="compact-caption mt-0.5 text-text-muted">{visibleRows.length} result{visibleRows.length === 1 ? "" : "s"}</p></div>
+            <div><h2 aria-label="Monthly spending list" className="panel-title">{expenseListTitle(activeQuery.month)}</h2><p aria-live="polite" className="compact-caption mt-0.5 text-text-muted">{visibleRows.length} result{visibleRows.length === 1 ? "" : "s"}</p></div>
             <p className="hidden compact-caption text-text-muted sm:block">Sorted {query.sort === "newest" ? "newest first" : "oldest first"}</p>
           </div>
           <div>
@@ -157,14 +168,14 @@ export function ExpensesPageClient() {
               ))}
             </ul>
           </div>
-          <nav aria-label="Expenses pagination" className="flex min-h-14 items-center justify-between gap-4 border-t px-5">
+          {pageCount > 1 ? <nav aria-label="Expenses pagination" className="flex min-h-14 items-center justify-between gap-4 border-t px-5">
             <p className="compact-caption text-text-muted">Showing {(safePage - 1) * EXPENSES_PER_PAGE + 1}–{Math.min(safePage * EXPENSES_PER_PAGE, visibleRows.length)} of {visibleRows.length}</p>
             <div className="flex items-center gap-2">
               <Button aria-label="Previous expenses page" className="size-11 rounded-xl lg:size-9" disabled={safePage === 1} onClick={() => setPage(Math.max(1, safePage - 1))} size="icon" variant="outline"><ChevronLeft /></Button>
               <span aria-current="page" className="financial-numerals min-w-8 text-center text-xs">{safePage} / {pageCount}</span>
               <Button aria-label="Next expenses page" className="size-11 rounded-xl lg:size-9" disabled={safePage === pageCount} onClick={() => setPage(Math.min(pageCount, safePage + 1))} size="icon" variant="outline"><ChevronRight /></Button>
             </div>
-          </nav>
+          </nav> : null}
         </Surface>
       ) : null}
     </PageContainer>

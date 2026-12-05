@@ -57,6 +57,7 @@ import {
 import { membershipKey, pendingSettlementPairKey } from "./keys";
 import type { HouseFinanceDatabase, ReceiptBlobRecordV1 } from "./records";
 import type { DatabaseSource } from "./database";
+import { fromCarriedExpenseBalances } from "./carried-expense-balances";
 
 
 function persistenceFailure(error: unknown): never {
@@ -143,6 +144,15 @@ export class IndexedDbExpenseRepository implements ExpenseRepository {
   constructor(private readonly source: DatabaseSource) {}
   async getById(id: ExpenseId) { const raw = await (await database(this.source)).get("expenses", id); return raw ? fromExpenseRecord(raw, id) : undefined; }
   async listHouseholdHistory(household: HouseholdId) { const raw = await (await database(this.source)).getAllFromIndex("expenses", "householdId", household); return raw.map((item) => fromExpenseRecord(item, item.id)); }
+  async readHouseholdLedger(household: HouseholdId) {
+    const tx = (await database(this.source)).transaction(["expenses", "carriedExpenseBalances"], "readonly");
+    const [expenses, carried] = await Promise.all([
+      tx.objectStore("expenses").index("householdId").getAll(household),
+      tx.objectStore("carriedExpenseBalances").get(household),
+    ]);
+    await tx.done;
+    return { expenses: expenses.map((item) => fromExpenseRecord(item, item.id)), carried: fromCarriedExpenseBalances(carried) };
+  }
   async listActiveForBalances(household: HouseholdId) { return (await this.listHouseholdHistory(household)).filter((item) => !item.deletedAt); }
   async getPrivateCardSnapshot(id: ExpenseId, owner: UserId) { const raw = await (await database(this.source)).get("expenseCardPrivateDetails", id); if (!raw || raw.ownerId !== owner) return undefined; return fromPrivateCardRecord(raw, id); }
 }

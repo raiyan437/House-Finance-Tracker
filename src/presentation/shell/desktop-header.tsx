@@ -5,13 +5,14 @@ import { usePathname } from "next/navigation";
 import { House } from "lucide-react";
 import { MemberAvatar } from "@/presentation/components/member-avatar";
 import { useApplicationRuntime } from "@/presentation/runtime/application-runtime-context";
-import { desktopNavigationItems } from "./navigation-items";
+import { desktopNavigationItems, visibleNavigationItems } from "./navigation-items";
 import { NotificationBell } from "@/presentation/notifications/notification-bell.client";
 import { GlassSelection } from "./glass-selection";
 
-export function DesktopHeader() {
+export function DesktopHeader({ personalAvailable = false }: Readonly<{ personalAvailable?: boolean }>) {
   const pathname = usePathname();
   const runtime = useApplicationRuntime();
+  const items = visibleNavigationItems(desktopNavigationItems, personalAvailable);
   const joinRequests = runtime.status === "ready" && runtime.household.status === "active-leader"
     ? runtime.household.joinRequests.length : 0;
   const notificationContext = runtime.status === "ready"
@@ -23,7 +24,7 @@ export function DesktopHeader() {
       <div className="journey-wordmark"><span className="journey-brand-icon"><House aria-hidden="true" className="size-7 shrink-0" strokeWidth={1.8} /></span><span>House Finance Tracker</span></div>
       <nav aria-label="Header navigation" className="journey-top-nav journey-glass-surface">
         <GlassSelection routeKey={pathname} />
-        {desktopNavigationItems.map((item) => {
+        {items.map((item) => {
           const count = item.href === "/household" ? joinRequests
             : item.href === "/settlements" && runtime.status === "ready" ? runtime.session.settlementActionCount : 0;
           return (

@@ -5,6 +5,7 @@ import { toBalanceExpense } from "../records/domain-records";
 import type { HouseholdId } from "../shared/identifiers";
 import type { SettlementRecord } from "../settlements/settlement-types";
 import { calculateHouseholdBalances } from "./calculate-household-balances";
+import type { CarriedExpenseBalance } from "./balance-types";
 
 /**
  * Verifies every persisted financial aggregate that the local product projects.
@@ -17,12 +18,14 @@ export function assertHouseholdFinancialState(
   memberships: readonly MembershipSnapshot[],
   expenses: readonly Expense[],
   settlements: readonly SettlementRecord[],
+  carried?: readonly CarriedExpenseBalance[],
 ): void {
   calculateHouseholdBalances(
     householdId,
     memberships,
     expenses.map(toBalanceExpense),
     settlements,
+    carried,
   );
 
   const monthlyTotals = new Map<string, bigint>();

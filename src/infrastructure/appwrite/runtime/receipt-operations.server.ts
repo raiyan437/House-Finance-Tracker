@@ -9,7 +9,9 @@ import { assertReceiptAdmission } from "@/application/receipts/receipt-storage-p
 import type { ReceiptView } from "@/application/services/application-services";
 import type { ReceiptContent } from "@/application/repositories";
 import { MAX_RECEIPT_BYTES } from "@/domain/records/domain-records";
+import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import type { UserId } from "@/domain/shared/identifiers";
+import { isoInstant } from "@/domain/shared/instant";
 import {
   commandOutcomeRowId,
   guardRowId,
@@ -137,6 +139,10 @@ export class ReceiptOperations {
     if (!expense || (requireAlive && expense.deletedAt) || String(expense.creatorId) !== String(this.actorId)) {
       throw new ApplicationError("NOT_FOUND", "Expense not found.");
     }
+    const window = expenseDateWindowAt(isoInstant(this.now()));
+    if (expense.expenseDate < window.earliestAllowedDate || expense.expenseDate > window.latestAllowedDate) {
+      throw new ApplicationError("NOT_FOUND", "Expense not found.");
+    }
     await this.requireActiveMembership(tables, String(expense.householdId));
     return expense;
   }
@@ -149,6 +155,10 @@ export class ReceiptOperations {
     const expense = expenseRaw ? mapExpense(expenseRaw) : undefined;
     const actor = String(this.actorId);
     if (!expense || String(metadata.householdId) !== String(expense.householdId) || (creatorOnly && String(expense.creatorId) !== actor)) {
+      throw new ApplicationError("NOT_FOUND", "Receipt not found.");
+    }
+    const window = expenseDateWindowAt(isoInstant(this.now()));
+    if (expense.expenseDate < window.earliestAllowedDate || expense.expenseDate > window.latestAllowedDate) {
       throw new ApplicationError("NOT_FOUND", "Receipt not found.");
     }
     await this.requireActiveMembership(tables, String(expense.householdId));

@@ -1,5 +1,6 @@
 import "server-only";
 import { Query } from "node-appwrite";
+import { ApplicationError } from "@/application/errors/application-error";
 import type {
   AuditEventRepository,
   CardRepository,
@@ -15,12 +16,14 @@ import type {
   NotificationRepository,
 } from "@/application/repositories";
 import type { Notification } from "@/domain/notifications/notification-types";
+import type { CarriedExpenseBalance } from "@/domain/balances/balance-types";
+import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import { assertCommandOutcome, type CommandOutcome } from "@/application/idempotency/command-idempotency";
 import { commandOutcomeRowId } from "../ids";
 import type { CardRemovalAction } from "@/domain/cards/card-lifecycle";
 import type { UserId, CardId, ExpenseId, HouseholdId, JoinRequestId, ReceiptId, SettlementId, NotificationId } from "@/domain/shared/identifiers";
 import { compareUserIds, userId, commandId } from "@/domain/shared/identifiers";
-import { isoInstant } from "@/domain/shared/instant";
+import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
 import {
   mapAuditEvent,
   mapCard,
@@ -44,6 +47,7 @@ const TABLE = {
   memberships: "memberships",
   joinRequests: "join_requests",
   expenses: "expenses",
+  carriedExpenseBalances: "carried_expense_balances",
   expenseCardPrivateDetails: "expense_card_private_details",
   settlements: "settlements",
   cards: "cards",
@@ -147,16 +151,67 @@ class AppwriteJoinRequestRepository implements JoinRequestRepository {
 }
 
 class AppwriteExpenseRepository implements ExpenseRepository {
-  constructor(private readonly tables: TablesReader) {}
+  constructor(
+    private readonly tables: TablesReader,
+    private readonly now: () => IsoInstant,
+    private readonly readInTransaction?: <T>(work: (tables: TablesReader) => Promise<T>) => Promise<T>,
+  ) {}
+
+  private window() {
+    return expenseDateWindowAt(this.now());
+  }
+
+  private expenseQueries(householdIdValue: HouseholdId) {
+    const window = this.window();
+    return [
+      Query.equal("householdId", String(householdIdValue)),
+      Query.greaterThanEqual("expenseDate", window.earliestAllowedDate),
+      Query.lessThanEqual("expenseDate", window.latestAllowedDate),
+    ];
+  }
+
   async getById(id: ExpenseId) {
     const row = await this.tables.getRow(TABLE.expenses, id);
-    return row ? mapExpense(row) : undefined;
+    if (!row) return undefined;
+    const window = this.window();
+    if (String(row.expenseDate) < window.earliestAllowedDate || String(row.expenseDate) > window.latestAllowedDate) return undefined;
+    return mapExpense(row);
   }
   async listHouseholdHistory(householdIdValue: HouseholdId) {
-    const rows = await this.tables.listRows(TABLE.expenses, [Query.equal("householdId", householdIdValue)]);
+    const rows = await this.tables.listRows(TABLE.expenses, this.expenseQueries(householdIdValue));
     return rows
       .map(mapExpense)
       .sort((left, right) => left.createdAt.localeCompare(right.createdAt));
+  }
+  async listHouseholdDateRange(householdIdValue: HouseholdId, earliest: import("@/domain/dates/expense-date").ExpenseDate, latest: import("@/domain/dates/expense-date").ExpenseDate) {
+    const window = this.window();
+    const from = earliest > window.earliestAllowedDate ? earliest : window.earliestAllowedDate;
+    const through = latest < window.latestAllowedDate ? latest : window.latestAllowedDate;
+    if (from > through) return [];
+    const rows = await this.tables.listRows(TABLE.expenses, [
+      Query.equal("householdId", String(householdIdValue)),
+      Query.greaterThanEqual("expenseDate", from),
+      Query.lessThanEqual("expenseDate", through),
+    ]);
+    return rows.map(mapExpense).sort((left, right) => left.expenseDate.localeCompare(right.expenseDate));
+  }
+  async readHouseholdLedger(householdIdValue: HouseholdId) {
+    const read = async (tables: TablesReader) => {
+      const queries = this.expenseQueries(householdIdValue);
+      const [expenseRows, carriedRows] = await Promise.all([
+        tables.listRows(TABLE.expenses, queries),
+        tables.listRows(TABLE.carriedExpenseBalances, [Query.equal("householdId", String(householdIdValue))]),
+      ]);
+      const carried: CarriedExpenseBalance[] = carriedRows.map((row) => {
+        const raw = row.amountPoisha;
+        if ((typeof raw !== "string" && typeof raw !== "number") || !/^-?\d+$/.test(String(raw))) {
+          throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Stored carried balances are invalid.", { store: TABLE.carriedExpenseBalances });
+        }
+        return { memberId: userId(String(row.memberId)), amount: BigInt(String(raw)) };
+      });
+      return { expenses: expenseRows.map(mapExpense), carried };
+    };
+    return this.readInTransaction ? this.readInTransaction(read) : read(this.tables);
   }
   async listActiveForBalances(householdIdValue: HouseholdId) {
     const history = await this.listHouseholdHistory(householdIdValue);
@@ -348,14 +403,25 @@ export interface AppwriteReadRepositories {
   readonly notifications: NotificationRepository;
 }
 
-export function createAppwriteReadRepositories(tables: TablesReader, actorId: UserId, actorEmail: string): AppwriteReadRepositories {
+export interface AppwriteReadRepositoryOptions {
+  readonly now?: () => IsoInstant;
+  readonly readInTransaction?: <T>(work: (tables: TablesReader) => Promise<T>) => Promise<T>;
+}
+
+export function createAppwriteReadRepositories(
+  tables: TablesReader,
+  actorId: UserId,
+  actorEmail: string,
+  options: AppwriteReadRepositoryOptions = {},
+): AppwriteReadRepositories {
+  const now = options.now ?? (() => isoInstant(new Date().toISOString()));
   return Object.freeze({
     commandOutcomes: new AppwriteCommandOutcomeRepository(tables),
     profiles: new AppwriteUserProfileRepository(tables, actorId, actorEmail),
     households: new AppwriteHouseholdRepository(tables),
     memberships: new AppwriteMembershipRepository(tables),
     joinRequests: new AppwriteJoinRequestRepository(tables),
-    expenses: new AppwriteExpenseRepository(tables),
+    expenses: new AppwriteExpenseRepository(tables, now, options.readInTransaction),
     expenseComments: new AppwriteExpenseCommentRepository(tables),
     settlements: new AppwriteSettlementRepository(tables),
     cards: new AppwriteCardRepository(tables),

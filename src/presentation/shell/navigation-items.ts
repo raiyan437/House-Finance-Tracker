@@ -5,6 +5,7 @@ import {
   LayoutDashboard,
   ReceiptText,
   UserRound,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 
@@ -14,6 +15,27 @@ export interface NavigationItem {
   readonly icon: LucideIcon;
   readonly isActive: (pathname: string) => boolean;
 }
+
+const personalNavigationItem: NavigationItem = {
+  label: "Personal",
+  href: "/personal",
+  icon: Wallet,
+  isActive: (pathname) => pathname === "/personal",
+};
+
+const cardsNavigationItem: NavigationItem = {
+  label: "Cards",
+  href: "/cards",
+  icon: CreditCard,
+  isActive: (pathname) => pathname.startsWith("/cards"),
+};
+
+const householdNavigationItem: NavigationItem = {
+  label: "Household",
+  href: "/household",
+  icon: House,
+  isActive: (pathname) => pathname.startsWith("/household"),
+};
 
 export const desktopNavigationItems: readonly NavigationItem[] = [
   {
@@ -34,23 +56,15 @@ export const desktopNavigationItems: readonly NavigationItem[] = [
     icon: HandCoins,
     isActive: (pathname) => pathname.startsWith("/settlements"),
   },
-  {
-    label: "Cards",
-    href: "/cards",
-    icon: CreditCard,
-    isActive: (pathname) => pathname.startsWith("/cards"),
-  },
-  {
-    label: "Household",
-    href: "/household",
-    icon: House,
-    isActive: (pathname) => pathname.startsWith("/household"),
-  },
+  personalNavigationItem,
+  cardsNavigationItem,
+  householdNavigationItem,
 ] as const;
 
 export const moreNavigationItems: readonly NavigationItem[] = [
-  desktopNavigationItems[3],
-  desktopNavigationItems[4],
+  personalNavigationItem,
+  cardsNavigationItem,
+  householdNavigationItem,
   {
     label: "Profile",
     href: "/profile",
@@ -58,3 +72,7 @@ export const moreNavigationItems: readonly NavigationItem[] = [
     isActive: (pathname) => pathname.startsWith("/profile"),
   },
 ] as const;
+
+export function visibleNavigationItems(items: readonly NavigationItem[], personalAvailable: boolean) {
+  return personalAvailable ? items : items.filter((item) => item !== personalNavigationItem);
+}

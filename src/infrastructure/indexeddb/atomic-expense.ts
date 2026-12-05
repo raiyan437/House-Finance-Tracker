@@ -12,6 +12,8 @@ import { assertConfirmedSettlementFinancialChangeAllowed, latestConfirmedSettlem
 import { assertFormerMemberChangeAllowed, assertLegacyPercentageChangeAllowed, expenseFinancialFingerprintsEqual } from "@/domain/expenses/expense-financial-fingerprint";
 import { commandId } from "@/domain/shared/identifiers";
 import { persistenceFailure, receiptBlob } from "./repositories";
+import { fromCarriedExpenseBalances } from "./carried-expense-balances";
+import { EXPENSE_RETENTION_CUTOFF_KEY } from "./expense-retention";
 import { fromCardRecord, fromCommandOutcomeRecord, fromExpenseRecord, fromHouseholdRecord, fromMembershipRecord, fromPrivateCardRecord, fromReceiptRecord, fromSettlementRecord, toAuditRecord, toCommandOutcomeRecord, toExpenseRecord, toExpenseCommentRecord, toPrivateCardRecord, toReceiptRecord } from "./mappers";
 import { membershipKey } from "./keys";
 import { IndexedDbCommandContext, abortSafely, expenseFingerprint, cardSnapshot, notificationActorName, stageNotifications, householdNotifications } from "./atomic-context";
@@ -43,7 +45,7 @@ async createExpense(input: Parameters<AtomicApplicationPersistence["createExpens
     });
     if (input.relevantIntentDigest !== undefined && input.relevantIntentDigest !== recomputedIntentDigest) throw new ApplicationError("CONFLICT", "Expense confirmation intent is inconsistent.");
     const receipts = input.receipts.map((item) => ({ metadata: toReceiptRecord(item.metadata), blob: receiptBlob(item.metadata, item.content) }));
-    const tx = (await this.context.db()).transaction(["memberships", "cards", "expenses", "settlements", "expenseCardPrivateDetails", "receiptMetadata", "receiptBlobs", "userProfiles", "notifications", "auditEvents", "commandOutcomes"], "readwrite");
+    const tx = (await this.context.db()).transaction(["appMeta", "memberships", "cards", "expenses", "carriedExpenseBalances", "settlements", "expenseCardPrivateDetails", "receiptMetadata", "receiptBlobs", "userProfiles", "notifications", "auditEvents", "commandOutcomes"], "readwrite");
     try {
       const outcomeKey = commandOutcomeKey(input.idempotency);
       const existingRaw = await tx.objectStore("commandOutcomes").get(outcomeKey);
@@ -81,11 +83,16 @@ async createExpense(input: Parameters<AtomicApplicationPersistence["createExpens
           );
         }
       }
-      const [membershipRows, expenseRows, settlementRows] = await Promise.all([
+      const [membershipRows, expenseRows, settlementRows, carry, cutoff] = await Promise.all([
         tx.objectStore("memberships").index("householdId").getAll(input.expense.householdId),
         tx.objectStore("expenses").index("householdId").getAll(input.expense.householdId),
         tx.objectStore("settlements").index("householdId").getAll(input.expense.householdId),
+        tx.objectStore("carriedExpenseBalances").get(input.expense.householdId),
+        tx.objectStore("appMeta").get(EXPENSE_RETENTION_CUTOFF_KEY),
       ]);
+      if (cutoff && input.expense.expenseDate < cutoff.value) {
+        throw new ApplicationError("EXPENSE_DATE_OUTSIDE_ALLOWED_WINDOW", "This expense date has expired.");
+      }
       const allReceiptRows = await tx.objectStore("receiptMetadata").getAll();
       const projectedReceipts = allReceiptRows.map((row) => fromReceiptRecord(row, row.id));
       for (const receipt of input.receipts) {
@@ -102,6 +109,7 @@ async createExpense(input: Parameters<AtomicApplicationPersistence["createExpens
         membershipRows.map((row) => fromMembershipRecord(row, row.key)),
         [...expenseRows.map((row) => fromExpenseRecord(row, row.id)), input.expense],
         settlementRows.map((row) => fromSettlementRecord(row, row.id)),
+        fromCarriedExpenseBalances(carry),
       );
       const settlements = settlementRows.map((row) => fromSettlementRecord(row, row.id));
       const boundary = latestConfirmedSettlementBefore(input.expense.householdId, input.expense.createdAt, settlements);
@@ -191,7 +199,7 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
     }));
     const removals = (input.receiptRemovals ?? []).map(toReceiptRecord);
     const audits = input.auditEvents.map(toAuditRecord);
-    const tx = (await this.context.db()).transaction(["memberships", "cards", "expenses", "settlements", "expenseCardPrivateDetails", "receiptMetadata", "receiptBlobs", "userProfiles", "notifications", "auditEvents"], "readwrite");
+    const tx = (await this.context.db()).transaction(["appMeta", "memberships", "cards", "expenses", "carriedExpenseBalances", "settlements", "expenseCardPrivateDetails", "receiptMetadata", "receiptBlobs", "userProfiles", "notifications", "auditEvents"], "readwrite");
     try {
       const currentRaw = await tx.objectStore("expenses").get(input.expectedExpenseId);
       if (!currentRaw) throw new ApplicationError("NOT_FOUND", "Expense not found.");
@@ -244,10 +252,15 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
       const currentMemberships = currentMembershipRecords.map((record) =>
         fromMembershipRecord(record, record.key),
       );
-      const [expenseRows, settlementRows] = await Promise.all([
+      const [expenseRows, settlementRows, carry, cutoff] = await Promise.all([
         tx.objectStore("expenses").index("householdId").getAll(current.householdId),
         tx.objectStore("settlements").index("householdId").getAll(current.householdId),
+        tx.objectStore("carriedExpenseBalances").get(current.householdId),
+        tx.objectStore("appMeta").get(EXPENSE_RETENTION_CUTOFF_KEY),
       ]);
+      if (cutoff && input.expense.expenseDate < cutoff.value) {
+        throw new ApplicationError("EXPENSE_DATE_OUTSIDE_ALLOWED_WINDOW", "This expense date has expired.");
+      }
       const allReceiptRows = await tx.objectStore("receiptMetadata").getAll();
       const removalIds = new Set(removals.map((item) => item.id));
       const projectedReceipts = allReceiptRows
@@ -373,6 +386,7 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
         currentMemberships,
         expenseRows.map((row) => row.id === current.expenseId ? input.expense : fromExpenseRecord(row, row.id)),
         settlements,
+        fromCarriedExpenseBalances(carry),
       );
       await tx.objectStore("expenses").put(expenseRecord);
       if (privateCardRecord) {

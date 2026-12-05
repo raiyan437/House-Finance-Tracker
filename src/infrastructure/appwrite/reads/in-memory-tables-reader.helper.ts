@@ -30,6 +30,13 @@ function matchesFilters(row: AppwriteRow, parsed: readonly ParsedQuery[]): boole
     } else if (query.method === "isNull" && query.attribute) {
       const value = row[query.attribute];
       if (!(value === null || value === undefined)) return false;
+    } else if (query.attribute && query.values?.length) {
+      const actual = String(row[query.attribute]);
+      const expected = String(query.values[0]);
+      if (query.method === "lessThan" && !(actual < expected)) return false;
+      if (query.method === "lessThanEqual" && !(actual <= expected)) return false;
+      if (query.method === "greaterThan" && !(actual > expected)) return false;
+      if (query.method === "greaterThanEqual" && !(actual >= expected)) return false;
     }
   }
   return true;

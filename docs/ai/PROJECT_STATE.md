@@ -1,12 +1,36 @@
 # Project State
 
-## Signup Display Name local snapshot — 2026-12-05
+## Local preview — Personal expense tracker, 2026-12-05
 
-Signup now requires a Display Name. The entered name initializes the first verified Profile and appears under the same identity in pending join requests and active Household membership. Existing Profile names and the fallback for older accounts are preserved. See the [local implementation and verification](work/ACTIVE_PLAN.md#completed-authorized-local-implementation--signup-display-name-2026-12-05).
+Personal is available in the IndexedDB runtime at [the local preview](http://127.0.0.1:3000/personal). It includes one optional salary per account and month, private text-only expense entries, and the viewer's recorded Single and Multiple Expense shares. The view shows upfront payments separately and keeps private data outside the household ledger. Desktop lists Personal between Settlements and Cards. Mobile lists it first in More.
 
-## Manual Expense / Schema V10 snapshot — 2026-12-05
+IndexedDB V8 adds two private stores and a household expense-date index. Existing household records use the same data and settle through the same paths. The [Personal expense tracker plan](work/PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md) records the local acceptance and proposed Appwrite phase.
 
-The owner-approved Manual Expense mode is implemented for IndexedDB and Appwrite. Both adapters store item assignments on one parent Expense; Standard splits remain unchanged, and existing membership, idempotency, revision, former-member, and confirmed-settlement rules apply. Production Schema V10 is additively migrated with one optional source field and no backfill. See the [approved implementation and release checkpoint](work/ACTIVE_PLAN.md#approved-implementation-and-production-release--appwrite-multiple-expense-2026-12-05).
+The P3 revision limits Personal to the current Dhaka business month and the prior two calendar months. Private expenses older than the cutoff are soft-deleted during local Personal use. Both Personal lists show ten newest-first entries per page and summary totals cover the full selected month. The published household ledger continues to provide historical balances, settlements, and reports.
+
+P4 supersedes local soft expiration. IndexedDB V9 permanently purges expired Household and Personal expenses and linked expense details. It carries the exact Household expense contribution forward in one compact record per household, so current balances and settlement actions reconcile before and after cleanup. Household Expenses now shares the ten-row page size and offers the same three Dhaka calendar months. The local preview runs this policy at startup and on a month rollover. Appwrite migration and backup handling remain in the proposed provider phase.
+
+## Appwrite rollout readiness — 2026-12-06
+
+The owner authorizes production deployment of Personal, ten-row Household pagination, three-month Household/Personal expiration, permanent deletion of expired expense details, and exact carried unpaid balances. They also chose to delete backup snapshots older than the same cutoff. The [P5 rollout plan](work/PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md#p5--appwrite-provider-and-production-rollout) records the phases and gates.
+
+Current local verification passes 975 tests across 121 files, TypeScript, ESLint, and the Appwrite-composition production build. A fresh read-only production plan sees Schema V10 with no drift and proposes three additive V11 tables plus metadata advancement. No provider operation was applied. Appwrite Personal routes and a CRUD adapter are implemented locally. Personal writes persist command outcomes atomically; household balance reads and financial commands include exact carried rows; household deletion removes zeroed carry rows; and Personal expiration rereads each candidate inside its delete transaction.
+
+The maintenance worker and authenticated request trigger are implemented locally. The worker uses bounded transactions, a cursor and lease, removes expired Household and Personal expense details and linked files, and compacts exact unpaid Household contributions into carry rows. Tests include retry after Storage failure. The V11 schema and Function are not deployed, and production acceptance has not run.
+
+The release CI workflow now includes the Personal browser spec. The full critical browser set passed 197/197 across Chromium, Firefox, and WebKit at two workers with no retries. `npm audit --audit-level=high` reports zero vulnerabilities. Actual project usage remains unreadable with the existing key; the owner explicitly instructed proceeding on the ten-user estimate while remaining on the Free plan.
+
+Appwrite Free can support the anticipated ten-user load within its current published quotas at the modeled usage. Free permits 60-minute-or-longer Function intervals; the deployment uses the current Node SDK to configure one. Production usage headroom cannot be read with the existing operator credential (the usage endpoint returns 401 `general_unauthorized_scope`). Credentials were not widened. At the owner's direction, deployment proceeds with the Free plan and no paid upgrade; actual headroom remains unverified, and Free limits can freeze the project until reset. No provider resource or data has been changed.
+
+The owner deleted the old external Appwrite backup snapshots. Read-only inspection confirms `C:\Users\raiya\hft-backups` is empty. Production cleanup and publication remain pending hosted CI and live acceptance; the production project is unchanged.
+
+## Production snapshot — Multiple Expense and Signup Display Name, 2026-12-05
+
+Signup now requires a Display Name. The entered name initializes the first verified Profile and appears under the same identity in pending join requests and active Household membership. Existing Profile names and the fallback for older accounts are preserved. The live signup route returns HTTP 200 and includes Display Name.
+
+Multiple Expense and Signup Display Name shipped through [PR #5](https://github.com/raiyan437/House-Finance-Tracker/pull/5), merged as `293dc09a0c5ce2c744469262203c60a980b5ccc6`. The public origin serves Appwrite deployment `6b1438a3922a45087765`. The protected bootstrap API still returns 401/no-store anonymously. Production Schema V10 adds one optional item-source field on the existing Expense row, with no backfill. The [active plan](work/ACTIVE_PLAN.md#approved-implementation-and-production-release--appwrite-multiple-expense-2026-12-05) records CI, live acceptance, preservation checks, and access limitations.
+
+Both IndexedDB and Appwrite store item assignments on one parent Expense; Single Expense splits remain unchanged, and existing membership, idempotency, revision, former-member, and confirmed-settlement rules apply.
 
 The [Manual Expense UI refinement](work/ACTIVE_PLAN.md#completed-authorized-local-refinement--manual-expense-ui-2026-12-05) uses the shared Select as the sole assignment control, aligns the item and participant controls with Add Expense, and leaves one Summary divider below Personal items. Local desktop and phone checks passed.
 

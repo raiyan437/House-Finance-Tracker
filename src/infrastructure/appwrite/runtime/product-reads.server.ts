@@ -36,6 +36,7 @@ async function sessionView(context: ProductRequestContext): Promise<CurrentSessi
 }
 
 export async function loadBootstrap(context: ProductRequestContext): Promise<ProductionBootstrap> {
+  await context.ensureCurrentRetention();
   const [session, household] = await Promise.all([
     sessionView(context),
     context.application.households.getCurrentAccessState(),
@@ -53,6 +54,7 @@ export async function loadHouseholdAccess(context: ProductRequestContext): Promi
 }
 
 export async function loadBusinessDate(context: ProductRequestContext): Promise<string> {
+  await context.ensureCurrentRetention();
   return businessDateAt(context.dependencies.values.now());
 }
 
@@ -68,7 +70,8 @@ export function generateCodeCandidate(context: ProductRequestContext): Promise<s
   return context.application.households.generateUniqueHouseholdCode();
 }
 
-export function listExpenses(context: ProductRequestContext, householdId: HouseholdId, includeDeleted: boolean) {
+export async function listExpenses(context: ProductRequestContext, householdId: HouseholdId, includeDeleted: boolean) {
+  await context.ensureCurrentRetention();
   return context.application.expenses.listHouseholdExpenses(householdId, includeDeleted);
 }
 
@@ -110,6 +113,11 @@ export function getDashboard(context: ProductRequestContext, householdId: Househ
 
 export function getMonthlyReport(context: ProductRequestContext, householdId: HouseholdId, monthValue: string) {
   return context.application.analytics.getMonthlyReport(householdId, calendarMonth(monthValue), localCalendarMonthFromInstant);
+}
+
+export async function getPersonalMonth(context: ProductRequestContext, monthValue: string) {
+  await context.ensureCurrentRetention();
+  return context.personalActions.getMonth(calendarMonth(monthValue));
 }
 
 export function getLatestNotifications(context: ProductRequestContext) {

@@ -6,7 +6,7 @@ import { AppShell } from "@/presentation/shell/app-shell";
 export function LocalProductRuntime({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <LocalApplicationRuntime>
-      <AppShell>{children}</AppShell>
+      <AppShell personalAvailable>{children}</AppShell>
     </LocalApplicationRuntime>
   );
 }

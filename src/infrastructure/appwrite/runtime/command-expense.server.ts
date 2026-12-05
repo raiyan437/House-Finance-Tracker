@@ -4,7 +4,7 @@ import { ApplicationError } from "@/application/errors/application-error";
 import { assertExpense, assertExpenseComment, type ExpenseCardPrivateSnapshot } from "@/domain/records/domain-records";
 import { expenseRelevantIntentDigest } from "@/application/expenses/backdated-expense-confirmation";
 import { assertHouseholdFinancialState } from "@/domain/balances/household-financial-state";
-import { assertExpenseDateWithinEntryWindow } from "@/domain/dates/business-calendar";
+import { assertExpenseDateWithinEntryWindow, expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import { isBackdatedAfterSettlement, latestConfirmedSettlementBefore } from "@/domain/expenses/backdated-expense-policy";
 import { assertConfirmedSettlementFinancialChangeAllowed, latestConfirmedSettlementAt } from "@/domain/expenses/confirmed-settlement-financial-lock";
 import { assertFormerMemberChangeAllowed, assertLegacyPercentageChangeAllowed, expenseFinancialFingerprintsEqual } from "@/domain/expenses/expense-financial-fingerprint";
@@ -91,6 +91,7 @@ export class AppwriteExpenseCommands implements Pick<AtomicApplicationPersistenc
 
         const guards = new CommandGuardEngine(tablesDB, tx, expense.createdAt);
         await guards.touch("financial", String(expense.householdId));
+        const carried = await this.context.carriedExpenseBalances(tables, String(expense.householdId));
         let snapshot: ExpenseCardPrivateSnapshot | undefined;
         if (input.selectedCardId) {
           await guards.touch("card", String(input.selectedCardId), String(actorId));
@@ -106,6 +107,7 @@ export class AppwriteExpenseCommands implements Pick<AtomicApplicationPersistenc
           memberships,
           [...expenses, expense],
           settlements,
+          carried,
         );
         await tablesDB.createRow({
           databaseId: "hft",
@@ -143,6 +145,10 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
         const raw = await tables.getRow(TABLE.expenses, String(input.expectedExpenseId));
         const current = raw ? mapExpense(raw) : undefined;
         if (!current || current.deletedAt) throw new ApplicationError("NOT_FOUND", "Expense not found.");
+        const currentWindow = expenseDateWindowAt(input.auditEvents[0]?.occurredAt ?? current.updatedAt);
+        if (current.expenseDate < currentWindow.earliestAllowedDate || current.expenseDate > currentWindow.latestAllowedDate) {
+          throw new ApplicationError("NOT_FOUND", "Expense not found.");
+        }
         if (current.revision !== input.expectedRevision) {
           throw new ApplicationError("EXPENSE_VERSION_CONFLICT", "This Expense changed while you were editing it.");
         }
@@ -166,10 +172,11 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
         assertCanEditExpense(permissions);
         this.context.assertExpenseParticipants(proposed, memberships, false);
 
-        const [expenseRows, settlementRows, existingSnapshotRaw] = await Promise.all([
+        const [expenseRows, settlementRows, existingSnapshotRaw, carried] = await Promise.all([
           tables.listRows(TABLE.expenses, []),
           tables.listRows(TABLE.settlements, []),
           tables.getRow(TABLE.expenseCardPrivateDetails, String(current.expenseId)),
+          this.context.carriedExpenseBalances(tables, String(current.householdId)),
         ]);
         const settlements = settlementRows.map(mapSettlement).filter((candidate) => candidate.householdId === current.householdId);
         const existingSnapshot = existingSnapshotRaw ? mapPrivateExpenseCard(existingSnapshotRaw) : undefined;
@@ -248,7 +255,7 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
         }
         const expenses = expenseRows.map(mapExpense).filter((candidate) => candidate.householdId === current.householdId)
           .map((candidate) => candidate.expenseId === current.expenseId ? proposed : candidate);
-        assertHouseholdFinancialState(current.householdId, memberships, expenses, settlements);
+        assertHouseholdFinancialState(current.householdId, memberships, expenses, settlements, carried);
         await tablesDB.updateRow({
           databaseId: "hft",
           tableId: TABLE.expenses,
@@ -286,6 +293,10 @@ async createExpenseComment(input: Parameters<AtomicApplicationPersistence["creat
         const householdRaw = expense ? await tables.getRow(TABLE.households, String(expense.householdId)) : undefined;
         const household = householdRaw ? mapHousehold(householdRaw) : undefined;
         if (!expense || expense.deletedAt || !household || household.deletedAt || expense.householdId !== comment.householdId) {
+          throw new ApplicationError("NOT_FOUND", "Expense not found.");
+        }
+        const commentWindow = expenseDateWindowAt(comment.createdAt);
+        if (expense.expenseDate < commentWindow.earliestAllowedDate || expense.expenseDate > commentWindow.latestAllowedDate) {
           throw new ApplicationError("NOT_FOUND", "Expense not found.");
         }
         const membership = await this.context.householdMemberships(tables, String(expense.householdId));

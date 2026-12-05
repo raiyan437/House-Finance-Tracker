@@ -32,14 +32,13 @@ export const RECEIPT_MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const AVATAR_MAX_FILE_BYTES = MAX_AVATAR_BYTES;
 
 export const MAINTENANCE_FUNCTION_ID = "maintenance";
-export const MAINTENANCE_SCHEDULE = "0 0 * * *";
+export const MAINTENANCE_INTERVAL_MINUTES = 60;
 export const MAINTENANCE_TIMEOUT_SECONDS = 300;
 /**
- * v10 adds the optional, expense-row-local Manual Expense source. v9 expanded
- * the existing optional Expense iconCategory enum with electricity and loan.
- * Existing Expense rows remain valid without a source and require no backfill.
+ * v11 adds owner-private Personal salary/expense tables and compact household
+ * carried balances. Existing Expense rows remain valid without a backfill.
  */
-export const SCHEMA_VERSION = 10;
+export const SCHEMA_VERSION = 11;
 export const SCHEMA_METADATA_ROW_ID = "active";
 export const MANUAL_SOURCE_JSON_MAX_CHARACTERS = 4_194_303;
 export const EXPENSE_ICON_CATEGORY_ELEMENTS = Object.freeze([
@@ -214,6 +213,52 @@ export const TABLES: readonly TableDefinition[] = [
     indexes: [
       { key: "by_household_expense_date", type: "key", columns: ["householdId", "expenseDate"] },
       { key: "by_household_deleted", type: "key", columns: ["householdId", "deletedAt"] },
+      { key: "retention_candidates", type: "key", columns: ["expenseDate"] },
+    ],
+  },
+  {
+    id: "personal_salaries",
+    name: "Personal Salaries",
+    columns: [
+      text("ownerId", 64, true),
+      text("month", 7, true),
+      bigInteger("amountPoisha", false),
+      integer("revision", true),
+      iso("updatedAt", true),
+    ],
+    indexes: [{ key: "owner_month_unique", type: "unique", columns: ["ownerId", "month"] }],
+  },
+  {
+    id: "personal_expenses",
+    name: "Personal Expenses",
+    columns: [
+      text("ownerId", 64, true),
+      text("expenseDate", 10, true),
+      text("name", 120, true),
+      bigInteger("amountPoisha", true),
+      integer("revision", true),
+      iso("createdAt", true),
+      iso("updatedAt", true),
+      iso("deletedAt", false),
+    ],
+    indexes: [
+      { key: "by_owner_date", type: "key", columns: ["ownerId", "expenseDate"] },
+      { key: "by_owner_month_date", type: "key", columns: ["ownerId", "expenseDate", "deletedAt"] },
+      { key: "retention_candidates", type: "key", columns: ["expenseDate"] },
+    ],
+  },
+  {
+    id: "carried_expense_balances",
+    name: "Carried Expense Balances",
+    columns: [
+      householdRef,
+      text("memberId", 64, true),
+      bigInteger("amountPoisha", true),
+      iso("updatedAt", true),
+    ],
+    indexes: [
+      { key: "household_member_unique", type: "unique", columns: ["householdId", "memberId"] },
+      { key: "by_household", type: "key", columns: ["householdId"] },
     ],
   },
   {
@@ -310,7 +355,10 @@ export const TABLES: readonly TableDefinition[] = [
       text("changedFieldsJson", 512, true),
       iso("occurredAt", true),
     ],
-    indexes: [{ key: "by_household_occurred", type: "key", columns: ["householdId", "occurredAt"] }],
+    indexes: [
+      { key: "by_household_occurred", type: "key", columns: ["householdId", "occurredAt"] },
+      { key: "by_aggregate", type: "key", columns: ["aggregateType", "aggregateId"] },
+    ],
   },
   {
     id: "command_outcomes",
@@ -323,7 +371,10 @@ export const TABLES: readonly TableDefinition[] = [
       text("resourceId", 64, true),
       iso("completedAt", true),
     ],
-    indexes: [{ key: "outcome_key_unique", type: "unique", columns: ["actorId", "commandType", "commandId"] }],
+    indexes: [
+      { key: "outcome_key_unique", type: "unique", columns: ["actorId", "commandType", "commandId"] },
+      { key: "by_resource", type: "key", columns: ["resourceId"] },
+    ],
   },
   {
     id: "notifications",
@@ -344,6 +395,7 @@ export const TABLES: readonly TableDefinition[] = [
       { key: "by_recipient_created", type: "key", columns: ["recipientUserId", "createdAt"] },
       { key: "by_recipient_read", type: "key", columns: ["recipientUserId", "readAt"] },
       { key: "by_created", type: "key", columns: ["createdAt"] },
+      { key: "by_entity", type: "key", columns: ["entityType", "entityId"] },
     ],
   },
   {
@@ -372,6 +424,7 @@ export const TABLES: readonly TableDefinition[] = [
     indexes: [
       { key: "sweep_candidates", type: "key", columns: ["state", "expiresAt"] },
       { key: "by_uploader_state", type: "key", columns: ["uploaderId", "state"] },
+      { key: "by_expense_state", type: "key", columns: ["expenseId", "state"] },
     ],
   },
   {
@@ -407,7 +460,7 @@ export interface FunctionDefinitionSkeleton {
   readonly name: string;
   readonly runtime: string;
   readonly execute: readonly string[];
-  readonly schedule: string;
+  readonly intervalMinutes: number;
   readonly timeoutSeconds: number;
   readonly logging: boolean;
 }
@@ -417,7 +470,7 @@ export const MAINTENANCE_FUNCTION: FunctionDefinitionSkeleton = {
   name: "Maintenance worker",
   runtime: "node-22",
   execute: [],
-  schedule: MAINTENANCE_SCHEDULE,
+  intervalMinutes: MAINTENANCE_INTERVAL_MINUTES,
   timeoutSeconds: MAINTENANCE_TIMEOUT_SECONDS,
   logging: true,
 };

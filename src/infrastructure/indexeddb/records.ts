@@ -292,13 +292,41 @@ export interface NotificationRecordV1 {
   readAt: string | null;
 }
 
+export interface PersonalSalaryRecord {
+  ownerId: string;
+  month: string;
+  amount: number | null;
+  revision: number;
+  updatedAt: string;
+}
+
+export interface PersonalExpenseRecord {
+  ownerId: string;
+  id: string;
+  name: string;
+  date: string;
+  amount: number;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string;
+}
+
+export interface CarriedExpenseBalanceRecord {
+  householdId: string;
+  balances: readonly { memberId: string; amount: string }[];
+}
+
 export interface HouseFinanceDatabase extends DBSchema {
   appMeta: { key: string; value: AppMetaRecordV1 };
   userProfiles: { key: string; value: UserProfileRecordV1 | UserProfileRecordV2; indexes: { emailKey: string } };
   households: { key: string; value: HouseholdRecordV1; indexes: { code: string } };
   memberships: { key: string; value: MembershipRecordV1; indexes: { householdId: string; activeMembershipUserKey: string } };
   joinRequests: { key: string; value: JoinRequestRecordV1 | JoinRequestRecordV2; indexes: { householdId: string; pendingJoinUserKey: string } };
-  expenses: { key: string; value: ExpenseRecordV3; indexes: { householdId: string; creatorId: string; payerId: string } };
+  expenses: { key: string; value: ExpenseRecordV3; indexes: { householdId: string; creatorId: string; payerId: string; householdDate: [string, string]; expenseDate: string } };
+  carriedExpenseBalances: { key: string; value: CarriedExpenseBalanceRecord };
+  personalSalaries: { key: [string, string]; value: PersonalSalaryRecord };
+  personalExpenses: { key: [string, string]; value: PersonalExpenseRecord; indexes: { ownerDate: [string, string]; date: string } };
   expenseComments: { key: string; value: ExpenseCommentRecordV1; indexes: { expenseCreatedAtId: [string, string, string]; householdId: string } };
   expenseCardPrivateDetails: { key: string; value: ExpenseCardPrivateRecordV2; indexes: { ownerId: string; cardId: string } };
   settlements: { key: string; value: SettlementRecordV1; indexes: { householdId: string; pendingSettlementPairKey: string } };

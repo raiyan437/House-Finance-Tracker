@@ -278,7 +278,7 @@ export async function applySchemaPlan(
       runtime: Runtime.Node22,
       execute: [...MAINTENANCE_FUNCTION.execute],
       events: [],
-      schedule: MAINTENANCE_FUNCTION.schedule,
+      interval: MAINTENANCE_FUNCTION.intervalMinutes,
       timeout: MAINTENANCE_FUNCTION.timeoutSeconds,
       logging: MAINTENANCE_FUNCTION.logging,
       entrypoint: "src/main.js",

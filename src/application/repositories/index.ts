@@ -15,6 +15,7 @@ import type { Notification } from "@/domain/notifications/notification-types";
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
 import type { CardRemovalAction, CardRemovalResult } from "@/domain/cards/card-lifecycle";
 import type { SettlementRecord, SettlementStatus } from "@/domain/settlements/settlement-types";
+import type { CarriedExpenseBalance } from "@/domain/balances/balance-types";
 import type {
   CardId,
   CommandId,
@@ -28,6 +29,7 @@ import type {
   NotificationId,
 } from "@/domain/shared/identifiers";
 import type { IsoInstant } from "@/domain/shared/instant";
+import type { ExpenseDate } from "@/domain/dates/expense-date";
 import type { CommandOutcome, IdempotencyDescriptor } from "@/application/idempotency/command-idempotency";
 
 export interface UserProfileRepository {
@@ -65,8 +67,20 @@ export interface JoinRequestRepository {
 export interface ExpenseRepository {
   getById(expenseId: ExpenseId): Promise<Expense | undefined>;
   listHouseholdHistory(householdId: HouseholdId): Promise<readonly Expense[]>;
+  listHouseholdDateRange?(householdId: HouseholdId, earliest: ExpenseDate, latest: ExpenseDate): Promise<readonly Expense[]>;
+  readHouseholdLedger?(householdId: HouseholdId): Promise<HouseholdExpenseLedger>;
   listActiveForBalances(householdId: HouseholdId): Promise<readonly Expense[]>;
   getPrivateCardSnapshot(expenseId: ExpenseId, ownerId: UserId): Promise<ExpenseCardPrivateSnapshot | undefined>;
+}
+
+export interface HouseholdExpenseLedger {
+  readonly expenses: readonly Expense[];
+  readonly carried: readonly CarriedExpenseBalance[];
+}
+
+export async function readHouseholdExpenseLedger(repository: ExpenseRepository, householdId: HouseholdId): Promise<HouseholdExpenseLedger> {
+  if (repository.readHouseholdLedger) return repository.readHouseholdLedger(householdId);
+  return { expenses: await repository.listHouseholdHistory(householdId), carried: [] };
 }
 
 export interface ExpenseCommentRepository {

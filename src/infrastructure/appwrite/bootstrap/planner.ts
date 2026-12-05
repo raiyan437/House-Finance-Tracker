@@ -212,7 +212,7 @@ export async function planSchemaApplication(reader: AppwriteSchemaReader): Promi
       const addition = SAFE_OPTIONAL_COLUMN_ADDITIONS.find((candidate) =>
         candidate.tableId === definition.id && candidate.columnKey === column.key &&
         candidate.kind === column.kind && candidate.required === column.required &&
-        candidate.toSchemaVersion === SCHEMA_VERSION,
+        candidate.toSchemaVersion <= SCHEMA_VERSION,
       );
       if (addition && metadataRowVersion === addition.fromSchemaVersion) {
         safeOptionalColumnAdditions.push(addition);

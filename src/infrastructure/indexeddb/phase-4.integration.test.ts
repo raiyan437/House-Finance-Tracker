@@ -80,7 +80,7 @@ describe("Phase 4 IndexedDB local persistence", () => {
     const db = await openLocalDatabase(name);
     expect(db.version).toBe(LOCAL_DATABASE_VERSION);
     expect([...db.objectStoreNames]).toEqual([
-      "appMeta", "auditEvents", "cards", "commandOutcomes", "developmentSession", "expenseCardPrivateDetails", "expenseComments", "expenses", "households", "joinRequests", "memberships", "notifications", "receiptBlobs", "receiptMetadata", "settlements", "userProfiles",
+      "appMeta", "auditEvents", "cards", "carriedExpenseBalances", "commandOutcomes", "developmentSession", "expenseCardPrivateDetails", "expenseComments", "expenses", "households", "joinRequests", "memberships", "notifications", "personalExpenses", "personalSalaries", "receiptBlobs", "receiptMetadata", "settlements", "userProfiles",
     ]);
     expect([...db.objectStoreNames]).not.toEqual(expect.arrayContaining(["balances", "recommendations", "dashboardTotals", "analytics"]));
     expect([

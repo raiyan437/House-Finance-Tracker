@@ -165,6 +165,7 @@ export function LocalApplicationRuntime({
             analyticsActions,
             profileActions,
             notificationActions,
+            personalActions: runtime.personalActions(view.session.userId),
           });
         }
       } catch {
@@ -330,13 +331,35 @@ export function LocalApplicationRuntime({
       runtimeRef.current = undefined;
     }
 
+    let refreshingRetention = false;
+    async function checkExpenseRetention() {
+      const runtime = runtimeRef.current;
+      if (!runtime || refreshingRetention || document.visibilityState === "hidden") return;
+      refreshingRetention = true;
+      try {
+        if (await runtime.refreshExpenseRetention() && !disposed && runtimeRef.current === runtime) {
+          await reconstructState(runtime, true);
+        }
+      } catch {
+        // The retention transaction rolls back on failure. The next check retries.
+      } finally {
+        refreshingRetention = false;
+      }
+    }
+
     void initialize();
     window.addEventListener("pagehide", handlePageHide);
+    window.addEventListener("focus", checkExpenseRetention);
+    document.addEventListener("visibilitychange", checkExpenseRetention);
+    const retentionTimer = window.setInterval(checkExpenseRetention, 60_000);
 
     return () => {
       disposed = true;
       unsubscribe?.();
       window.removeEventListener("pagehide", handlePageHide);
+      window.removeEventListener("focus", checkExpenseRetention);
+      document.removeEventListener("visibilitychange", checkExpenseRetention);
+      window.clearInterval(retentionTimer);
       runtimeRef.current = undefined;
       releaseRuntime();
     };

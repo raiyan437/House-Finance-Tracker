@@ -11,7 +11,8 @@ import { LOCAL_BACKDATED_CONFIRMATION_AUTHORITY, type BackdatedExpenseConfirmati
 import { BackdatedExpenseConfirmationRequiredError } from "@/application/errors/application-error";
 import { type ExpenseFinancialFingerprint } from "@/domain/expenses/expense-financial-fingerprint";
 import { DomainError } from "@/domain/shared/domain-error";
-import type { HouseholdId } from "@/domain/shared/identifiers";
+import { userId, type HouseholdId } from "@/domain/shared/identifiers";
+import type { CarriedExpenseBalance } from "@/domain/balances/balance-types";
 import { MANUAL_SOURCE_JSON_MAX_CHARACTERS } from "../schema/definitions";
 
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
@@ -32,6 +33,7 @@ export const TABLE = {
   memberships: "memberships",
   joinRequests: "join_requests",
   expenses: "expenses",
+  carriedExpenseBalances: "carried_expense_balances",
   settlements: "settlements",
   auditEvents: "audit_events",
   commandOutcomes: "command_outcomes",
@@ -65,6 +67,16 @@ export function privateCardSnapshot(expense: Expense, card: Card): ExpenseCardPr
     cardType: card.type,
     colorId: card.colorId,
   };
+}
+
+function parseCarriedBalances(rows: readonly Record<string, unknown>[]): CarriedExpenseBalance[] {
+  return rows.map((row) => {
+    const raw = row.amountPoisha;
+    if ((typeof raw !== "string" && typeof raw !== "number" && typeof raw !== "bigint") || !/^-?\d+$/.test(String(raw))) {
+      throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Stored carried balances are invalid.", { store: TABLE.carriedExpenseBalances });
+    }
+    return { memberId: userId(String(row.memberId)), amount: BigInt(String(raw)) };
+  });
 }
 
 export interface HouseholdScope {
@@ -261,21 +273,29 @@ async requireScopeWithRole(tables: TablesReader, actorId: string, role: "leader"
 
 async financialContext(tables: TablesReader, householdId: string) {
     const householdScope = [Query.equal("householdId", householdId)];
-    const [membershipRows, expenseRows, settlementRows] = await Promise.all([
+    const [membershipRows, expenseRows, settlementRows, carriedRows] = await Promise.all([
       tables.listRows(TABLE.memberships, householdScope),
       tables.listRows(TABLE.expenses, householdScope),
       tables.listRows(TABLE.settlements, householdScope),
+      tables.listRows(TABLE.carriedExpenseBalances, householdScope),
     ]);
     const memberships = membershipRows.map(mapMembership)
       .filter((membership) => String(membership.householdId) === householdId);
     const expenses = expenseRows.map(mapExpense).filter((e) => e.householdId === householdId);
     const settlements = settlementRows.map(mapSettlement).filter((s) => s.householdId === householdId);
+    const carried = parseCarriedBalances(carriedRows);
     return {
       memberships,
       expenses,
       settlements,
-      sheet: calculateHouseholdBalances(householdId as HouseholdId, memberships, expenses.map(toBalanceExpense), settlements),
+      carriedRows,
+      sheet: calculateHouseholdBalances(householdId as HouseholdId, memberships, expenses.map(toBalanceExpense), settlements, carried),
     };
+  }
+
+  async carriedExpenseBalances(tables: TablesReader, householdId: string): Promise<readonly CarriedExpenseBalance[]> {
+    const rows = await tables.listRows(TABLE.carriedExpenseBalances, [Query.equal("householdId", householdId)]);
+    return parseCarriedBalances(rows);
   }
 
 assertExactZeroBalance(sheet: HouseholdBalanceSheet, userId: string, actionLabel: string): void {
