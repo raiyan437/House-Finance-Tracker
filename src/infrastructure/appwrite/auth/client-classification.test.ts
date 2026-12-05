@@ -69,7 +69,7 @@ describe("auth client classification (admin vs session)", () => {
   it("uses separate provider clients for account creation, session issuance, and verification", async () => {
     const harness = instrumentedHarness({ sessionSecret: "sec_signup", unverified: true });
     await signupWithPassword(harness.deps, ["ip"], {
-      email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password",
+      displayName: "Raiyan", email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password",
     });
     await verifyCurrentEmail(harness.deps, "sec_signup", { action: "confirm", userId: "user_new", secret: "verification" });
     expect(harness.calls.filter((call) => call.method !== "get")).toEqual([
@@ -133,9 +133,14 @@ describe("auth client classification (admin vs session)", () => {
 
   it("ensureProfile repairs a missing profile deterministically from the Auth identity", async () => {
     const harness = instrumentedHarness({ sessionSecret: "sec" });
-    const first = await ensureProfile(harness.deps.tablesDB, "user_new");
+    const first = await ensureProfile(harness.deps.tablesDB, { $id: "user_new", name: "Legacy Auth name" });
     expect(first.displayName).toBe("Member");
     harness.profileStore.user_new = { displayName: "Existing Member" };
-    await expect(ensureProfile(harness.deps.tablesDB, "user_new")).resolves.toEqual({ userId: "user_new", displayName: "Existing Member" });
+    await expect(ensureProfile(harness.deps.tablesDB, { $id: "user_new", name: "Changed Auth name" })).resolves.toEqual({ userId: "user_new", displayName: "Existing Member" });
+    const namedSignup = { $id: "hft_signup_fixture", name: "Signup Name" };
+    await expect(ensureProfile(harness.deps.tablesDB, namedSignup)).resolves.toEqual({ userId: namedSignup.$id, displayName: "Signup Name" });
+    harness.profileStore[namedSignup.$id] = { displayName: "Existing Profile" };
+    await expect(ensureProfile(harness.deps.tablesDB, namedSignup)).resolves.toEqual({ userId: namedSignup.$id, displayName: "Existing Profile" });
+    await expect(ensureProfile(harness.deps.tablesDB, { $id: "hft_signup_invalid", name: "x".repeat(21) })).resolves.toMatchObject({ displayName: "Member" });
   });
 });

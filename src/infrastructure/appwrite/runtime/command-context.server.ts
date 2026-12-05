@@ -12,6 +12,7 @@ import { BackdatedExpenseConfirmationRequiredError } from "@/application/errors/
 import { type ExpenseFinancialFingerprint } from "@/domain/expenses/expense-financial-fingerprint";
 import { DomainError } from "@/domain/shared/domain-error";
 import type { HouseholdId } from "@/domain/shared/identifiers";
+import { MANUAL_SOURCE_JSON_MAX_CHARACTERS } from "../schema/definitions";
 
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
 import type { SettlementRecord } from "@/domain/settlements/settlement-types";
@@ -70,6 +71,22 @@ export interface HouseholdScope {
   readonly household: Household;
   readonly memberships: readonly MembershipSnapshot[];
   readonly actorMembership: MembershipSnapshot;
+}
+
+export function serializeManualExpenseSource(source: Expense["manualSource"]): string | null {
+  if (!source) return null;
+  const serialized = JSON.stringify({
+    sharedParticipantIds: source.sharedParticipantIds.map(String),
+    items: source.items.map((item) => ({
+      name: item.name,
+      amount: item.amount,
+      assigneeId: item.assigneeId === null ? null : String(item.assigneeId),
+    })),
+  });
+  if (serialized.length > MANUAL_SOURCE_JSON_MAX_CHARACTERS) {
+    throw new DomainError("INVALID_EXPENSE", "This itemized Expense is too large to save. Shorten item names or remove some items.");
+  }
+  return serialized;
 }
 
 /** Internal per-adapter state; never exposed through the public persistence facade. */
@@ -189,6 +206,7 @@ expenseRowData(expense: Expense): Record<string, unknown> {
       percentageEntriesJson: expense.percentageEntries
         ? JSON.stringify(expense.percentageEntries.map((entry) => ({ participantId: String(entry.participantId), basisPoints: entry.basisPoints })))
         : null,
+      manualSourceJson: serializeManualExpenseSource(expense.manualSource),
       revision: expense.revision,
       createdBy: String(expense.creatorId),
       createdAt: expense.createdAt,

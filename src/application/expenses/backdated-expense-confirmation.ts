@@ -1,3 +1,4 @@
+import type { ManualExpenseSource } from "@/domain/expenses/manual-expense";
 import { canonicalIntent } from "../idempotency/command-idempotency";
 import type { CommandId, SettlementId, UserId } from "@/domain/shared/identifiers";
 import type { IsoInstant } from "@/domain/shared/instant";
@@ -36,6 +37,7 @@ export function expenseRelevantIntentDigest(input: Readonly<{
   expenseDate: ExpenseDate;
   splitMethod: SplitMethod;
   percentageEntries?: readonly PercentageSplitEntry[];
+  manualSource?: ManualExpenseSource;
   allocations: readonly SplitAllocation[];
   paymentMethod: "cash" | "card";
   cardAssociationIdentity?: string;

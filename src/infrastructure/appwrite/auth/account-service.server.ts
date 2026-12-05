@@ -1,4 +1,5 @@
 import { AppwriteException, ID, type Account } from "node-appwrite";
+import { signupDisplayNameSchema } from "@/application/validation/signup-display-name.schema";
 import { AuthError } from "./auth-errors.server";
 import type { AuthCookieDirective, SessionCookieDirective } from "./session-cookie";
 import { deriveAuthThrottleIdentity, enforceAuthThrottle } from "./throttle.server";
@@ -89,12 +90,16 @@ function validatePasswordConfirmation(password: string, confirmation: string): v
 }
 
 const EXISTING_ACCOUNT_MESSAGE = "An account already exists for this email. Sign in or reset your password.";
+// Only accounts registered by this signup flow use the Auth name to seed a Profile.
+const NAMED_SIGNUP_ID_PREFIX = "hft_signup_";
 
 export async function signupWithPassword(
   deps: AuthCoreDeps,
   identityParts: readonly string[],
-  input: Readonly<{ email: string; password: string; confirmPassword: string }>,
+  input: Readonly<{ displayName: string; email: string; password: string; confirmPassword: string }>,
 ): Promise<AuthOperationResult> {
+  const displayName = signupDisplayNameSchema.safeParse(input.displayName);
+  if (!displayName.success) throw new AuthError("INVALID_INPUT", displayName.error.issues[0].message);
   const email = normalizeEmail(input.email);
   validateNewPassword(input.password);
   validatePasswordConfirmation(input.password, input.confirmPassword);
@@ -107,9 +112,10 @@ export async function signupWithPassword(
   let userId: string;
   try {
     const createdUser = await deps.publicAccount().create({
-      userId: ID.unique(),
+      userId: `${NAMED_SIGNUP_ID_PREFIX}${ID.unique()}`,
       email,
       password: input.password,
+      name: displayName.data,
     });
     userId = createdUser.$id;
   } catch (error) {
@@ -194,8 +200,9 @@ export async function updateCurrentPassword(
 
 export async function ensureProfile(
   tablesDB: AuthCoreDeps["tablesDB"],
-  userId: string,
+  account: Pick<Awaited<ReturnType<Account["get"]>>, "$id" | "name">,
 ): Promise<{ userId: string; displayName: string }> {
+  const userId = account.$id;
   const profileRow = { databaseId: "hft", tableId: "profiles", rowId: userId };
   try {
     const existing = await tablesDB.getRow(profileRow);
@@ -203,7 +210,10 @@ export async function ensureProfile(
   } catch (error) {
     if (!providerErrorMatches(error, { code: 404 })) throw error;
   }
-  const displayName = "Member";
+  const registrationName = userId.startsWith(NAMED_SIGNUP_ID_PREFIX)
+    ? signupDisplayNameSchema.safeParse(account.name)
+    : undefined;
+  const displayName = registrationName?.success ? registrationName.data : "Member";
   const now = new Date().toISOString();
   try {
     await tablesDB.createRow({
@@ -237,7 +247,7 @@ export async function loginWithPassword(
     const access = classifyAccount(user);
     if (access === "anonymous") return { status: 401, body: { error: GENERIC_CREDENTIALS_ERROR } };
     if (access === "verification-required") return { status: 200, body: VERIFICATION_REQUIRED, cookie };
-    await ensureProfile(deps.tablesDB, user.$id);
+    await ensureProfile(deps.tablesDB, user);
     return { status: 200, body: { status: "authenticated", email: user.email }, cookie };
   } catch (error) {
     if (isRateLimited(error)) throw rateLimitError();
@@ -257,7 +267,7 @@ export async function restoreSessionState(deps: AuthCoreDeps, sessionSecret: str
       return { status: 200, body: { status: "anonymous" }, cookie: { action: "clear" } };
     }
     if (access === "verification-required") return { status: 200, body: VERIFICATION_REQUIRED };
-    const profile = await ensureProfile(deps.tablesDB, user.$id);
+    const profile = await ensureProfile(deps.tablesDB, user);
     return { status: 200, body: { status: "authenticated", email: user.email, displayName: profile.displayName } };
   } catch (error) {
     if (isInvalidSession(error)) {

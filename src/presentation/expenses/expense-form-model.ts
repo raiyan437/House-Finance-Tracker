@@ -36,6 +36,7 @@ export function definedTextRecord(
 
 export const emptyValues: ExpenseFormValues = {
   name: "",
+  manual: { enabled: false, sharedParticipantIds: [], items: [] },
   iconCategory: "others",
   amountText: "",
   expenseDateText: "",
@@ -53,6 +54,17 @@ export function editFormValues(
 ): ExpenseFormValues {
   return {
     name,
+    ...(view.expense.manualSource ? {
+      manual: {
+        enabled: true,
+        sharedParticipantIds: [...view.expense.manualSource.sharedParticipantIds],
+        items: view.expense.manualSource.items.map((item) => ({
+          name: item.name,
+          amountText: formatCanonicalBdt(item.amount),
+          assigneeId: item.assigneeId,
+        })),
+      },
+    } : { manual: emptyValues.manual }),
     iconCategory: view.expense.iconCategory ?? "others",
     amountText: formatCanonicalBdt(view.expense.amount),
     expenseDateText: view.expense.expenseDate,

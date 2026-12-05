@@ -1,5 +1,28 @@
 # AI Lessons
 
+## 2026-12-05 — Signup profile initialization
+
+- Save the validated signup name in the account creation operation. The first verified login, restore, or product request can then initialize a missing Profile after any earlier session or email delivery failure. Scope the seed to new app registrations and keep the existing Profile authoritative once it exists.
+
+## 2026-12-05 — Local Manual Expense sources
+
+- Two item lists can produce identical Expense totals and shares while describing different financial history. Include the validated item source in the financial fingerprint, duplicate-command intent, and backdate confirmation. Derive and validate the parent allocation with the same pure function used by the preview.
+- An optional local field still needs an explicit rejection at any provider write boundary that cannot round-trip it. A capability-hidden mode alone cannot protect the source.
+- When a provider column has a finite text capacity, guard the serialized source at the provider write boundary and fail closed on reads; keep that storage limit out of domain allocation rules. During preservation checks, use only existing read scopes and record a missing scope precisely instead of widening credentials.
+
+## 2026-11-17 — Public account signup
+
+- Appwrite's keyless Account API creates the identity. Its server-key Account API issues the session secret required by the HttpOnly Site cookie. Read and mutate account state through the session client. Use the same verification decision in login, session restoration, password change, and product actor resolution.
+- For auth forms rendered before hydration, an explicit HTML POST method keeps password fields out of the URL even if the form submits before React handles it. Registration should read the values already in the inputs when they attach, so empty React Hook Form defaults cannot overwrite an early entry.
+- A project-wide account cap can implicitly bound writes in a household transaction. Recalculate the deletion envelope when removing the account cap, including the request updates, guard releases, audit rows, and command outcome.
+- For per-household admission limits, stage a shared household guard before reading the count. Submission, acceptance, and deletion must all participate so overlapping transactions cannot each rely on the same available slot or leave a pending request on a deleted household.
+
+## 2026-10-14 — Observe deployment identity and distinguish live harness preconditions
+
+- Public `x-appwrite-deployment-id` headers can identify the served deployment when scoped Site API reads are unavailable. Capture that value immediately before/through activation rather than assuming an older Console ID is still current. Already-present UI assets establish appearance, not who activated it; pair the new live ID with exact-merge build success and the verified tree.
+- Arm an intentionally held resume response after startup and draft creation. Native startup focus may legitimately request another bootstrap; assert one request during the held/coalesced resume phase instead of assuming a universal total count of two. Retain all mounted-node, write-safety, loader and accessibility checks.
+- Inspect the actual frozen navigation and state before writing a live harness. Dashboard month selection uses its control, More has its authored destinations/accessible badge labels, and row order should not be assumed from seed order. Bring hover targets into a stable viewport before comparing rectangles; a screenshot/hover scroll is not hit-area deformation. Keep original failed traces and do not change product behavior to satisfy a mistaken test.
+
 ## 2026-10-14 — Count motion only after visible travel requires it
 
 - A URL and selected link can commit before the first native animation frame. An immediate return to the prior tab can correctly need no new animation when the lens has not visibly departed. For a Back-interruption test that requires another transition, establish visible displacement first and retain the transition count, persistent instance and settled alignment checks. Keep deterministic interruption/ink-continuity tests as separate coverage; do not alter application motion based only on an aggregate recorder count.

@@ -163,6 +163,7 @@ export class ExpenseApplicationService {
         expenseDate: command.expenseDate,
         splitMethod: command.splitMethod,
         percentageEntries: command.percentageEntries,
+        manualSource: command.manualSource,
         allocations: command.allocations,
         payment: command.payment,
         receipts: (command.receipts ?? []).map((item) => ({
@@ -232,6 +233,7 @@ export class ExpenseApplicationService {
       ...(command.splitMethod === "percentage"
         ? { percentageEntries: command.percentageEntries }
         : {}),
+      ...(command.manualSource === undefined ? {} : { manualSource: command.manualSource }),
       allocations: command.allocations,
       payment:
         command.payment.method === "cash"
@@ -248,6 +250,7 @@ export class ExpenseApplicationService {
       expenseDate: expense.expenseDate,
       splitMethod: expense.splitMethod,
       percentageEntries: expense.percentageEntries,
+      manualSource: expense.manualSource,
       allocations: expense.allocations,
       paymentMethod: expense.payment.method,
       ...(selectedCardId ? { cardAssociationIdentity: selectedCardId } : {}),
@@ -323,6 +326,7 @@ export class ExpenseApplicationService {
           "amount",
           "expenseDate",
           "allocations",
+          ...(expense.manualSource ? ["items"] : []),
           "payment",
           ...(receipts.length ? ["receipts"] : []),
         ],
@@ -655,6 +659,7 @@ export class ExpenseApplicationService {
     }
     const proposed: Expense = {
       ...original,
+      ...(command.manualSource === undefined ? {} : { manualSource: command.manualSource }),
       percentageEntries: undefined,
       name: command.name.trim(),
       iconCategory: expenseIconCategory(
@@ -700,6 +705,9 @@ export class ExpenseApplicationService {
       originalFingerprint,
       proposedFingerprint,
     );
+    if (Boolean(original.manualSource) !== Boolean(proposed.manualSource)) {
+      throw new DomainError("INVALID_EXPENSE", "Edit must keep the saved Expense mode.");
+    }
     const financialChanged = !expenseFinancialFingerprintsEqual(
       originalFingerprint,
       proposedFingerprint,
@@ -730,6 +738,7 @@ export class ExpenseApplicationService {
       expenseDate: proposed.expenseDate,
       splitMethod: proposed.splitMethod,
       percentageEntries: proposed.percentageEntries,
+      manualSource: proposed.manualSource,
       allocations: proposed.allocations,
       paymentMethod: proposed.payment.method,
       ...(proposed.payment.method === "card"
@@ -1010,6 +1019,7 @@ export class ExpenseApplicationService {
       expenseDate: deleted.expenseDate,
       splitMethod: deleted.splitMethod,
       percentageEntries: deleted.percentageEntries,
+      manualSource: deleted.manualSource,
       allocations: deleted.allocations,
       paymentMethod: deleted.payment.method,
       ...(cardAssociationIdentity ? { cardAssociationIdentity } : {}),

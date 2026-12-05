@@ -77,6 +77,7 @@ describe("production capability gating", () => {
       settlementMutations: true,
       cardMutations: true,
       receiptMutations: true,
+      manualExpenseMutations: true,
       receiptContentReads: true,
       profileMutations: true,
       avatarContentReads: true,

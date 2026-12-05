@@ -1,5 +1,8 @@
 "use client";
 
+import { allocateManualExpense } from "@/domain/expenses/manual-expense";
+import { ManualExpenseBreakdown } from "./manual-expense-breakdown";
+
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -142,7 +145,7 @@ export function ExpenseDetailsPageClient({ expenseId }: { readonly expenseId: st
     urlsRef.current = [];
   }, []);
 
-  const memberById = useMemo(() => new Map(members.map((member) => [member.userId, member])), [members]);
+  const memberById = useMemo(() => new Map<string, ExpenseMemberView>(members.map((member) => [member.userId, member])), [members]);
 
   if (status === "loading") return <PageContainer><Surface><p role="status">Loading expense details…</p></Surface></PageContainer>;
   if (status === "error" || !view) return <PageContainer><Surface><p role="alert" className="text-danger">Expense details could not be loaded.</p></Surface></PageContainer>;
@@ -152,7 +155,10 @@ export function ExpenseDetailsPageClient({ expenseId }: { readonly expenseId: st
 
   const { expense } = view;
   const payer = memberById.get(expense.payerId);
-  const splitLabel = expense.splitMethod === "percentage" && view.percentageSourceStatus === "legacy-percentage-input-unavailable"
+  const manualSource = expense.manualSource;
+  const manualSplit = manualSource && allocateManualExpense(manualSource);
+  const memberName = (id: string) => id === runtime.session.userId ? "You" : memberById.get(id)?.displayName ?? "Unknown member";
+  const splitLabel = manualSource ? "Multiple Expense" : expense.splitMethod === "percentage" && view.percentageSourceStatus === "legacy-percentage-input-unavailable"
     ? "Percentage · original inputs unavailable"
     : expense.splitMethod;
   const privateCardPalette = view.privateCardSnapshot
@@ -220,12 +226,34 @@ export function ExpenseDetailsPageClient({ expenseId }: { readonly expenseId: st
 
           {view.privateCardSnapshot && privateCardPalette ? <Surface className="private-payment-panel" padding="canonical"><h2 className="panel-title">Private Payment Detail</h2><div className="mt-4 flex items-center gap-3"><span aria-hidden="true" className="size-8 rounded-xl border border-black/10" style={{ backgroundColor: privateCardPalette.hex }} /><div><p className="text-sm font-semibold">{view.privateCardSnapshot.cardName}</p><p className="compact-caption mt-0.5 text-text-muted">{view.privateCardSnapshot.cardType} · {privateCardPalette.label} · Only visible to you</p></div></div></Surface> : null}
 
+          {manualSource && manualSplit ? (
+            <Surface className="expense-split-details-panel min-w-0 space-y-4" padding="canonical">
+              <h2 className="panel-title">Expense items</h2>
+              {manualSource.sharedParticipantIds.length > 0 ? (
+                <p className="text-sm text-text-secondary">Shared by {manualSource.sharedParticipantIds.map(memberName).join(", ")}</p>
+              ) : null}
+              <ul className="divide-y">
+                {manualSource.items.map((item, index) => (
+                  <li key={index} className="flex items-center justify-between gap-3 py-2 text-sm">
+                    <div className="min-w-0">
+                      <p className="break-words font-medium">{item.name}</p>
+                      <p className="text-caption text-text-secondary">{item.assigneeId === null ? "Shared" : `${memberName(item.assigneeId)} only`}</p>
+                    </div>
+                    <p className="shrink-0 tabular-nums">{formatBdt(item.amount)}</p>
+                  </li>
+                ))}
+              </ul>
+              <h3 className="text-sm font-semibold">Split Details</h3>
+              <ManualExpenseBreakdown split={manualSplit} memberName={memberName} />
+            </Surface>
+          ) : (
           <Surface className="expense-split-details-panel" padding="canonical"><h2 className="panel-title">Split Details</h2><ul className="mt-4 divide-y">{expense.allocations.map((allocation) => { const member = memberById.get(allocation.participantId); const source = expense.percentageEntries?.find((entry) => entry.participantId === allocation.participantId); return <li key={allocation.participantId} className="flex min-h-[54px] items-center justify-between gap-4"><div><p className="text-sm font-medium">{allocation.participantId === runtime.session.userId ? "You" : member?.displayName ?? "Unknown member"}</p><p className="compact-caption text-text-muted">{member?.status === "former" ? "Former member" : "Household member"}{source ? ` · ${formatBasisPoints(source.basisPoints)}%` : ""}</p></div><span className="financial-numerals text-sm font-semibold">{formatBdt(allocation.share)}</span></li>; })}</ul></Surface>
+          )}
 
         </div>
 
         <aside aria-label="Expense supporting information" className="grid content-start gap-4">
-          <Surface className="expense-detail-summary-panel" elevation="card" padding="canonical"><h2 className="panel-title">Summary</h2><dl className="mt-5 space-y-4 text-sm"><div className="flex justify-between"><dt className="text-text-secondary">Total</dt><dd className="financial-numerals text-lg font-semibold">{formatBdt(expense.amount)}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Participants</dt><dd>{expense.allocations.length}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Payment</dt><dd className="capitalize">{expense.payment.method}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Split</dt><dd className="capitalize">{expense.splitMethod}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Status</dt><dd>{expense.deletedAt ? "Deleted" : financiallyLocked ? "Financially locked" : "Active"}</dd></div></dl></Surface>
+          <Surface className="expense-detail-summary-panel" elevation="card" padding="canonical"><h2 className="panel-title">Summary</h2><dl className="mt-5 space-y-4 text-sm"><div className="flex justify-between"><dt className="text-text-secondary">Total</dt><dd className="financial-numerals text-lg font-semibold">{formatBdt(expense.amount)}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Participants</dt><dd>{expense.allocations.length}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Payment</dt><dd className="capitalize">{expense.payment.method}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Split</dt><dd className="capitalize">{splitLabel}</dd></div><div className="flex justify-between"><dt className="text-text-secondary">Status</dt><dd>{expense.deletedAt ? "Deleted" : financiallyLocked ? "Financially locked" : "Active"}</dd></div></dl></Surface>
           <Surface className="expense-receipts-panel overflow-y-auto" padding="canonical"><div className="flex items-center gap-2"><ReceiptText aria-hidden="true" className="size-4" /><h2 className="panel-title">Receipts</h2></div><p className="compact-caption mt-1 text-text-muted">{RECEIPT_RETENTION_NOTICE}</p>{receipts.length === 0 ? <p className="mt-4 text-sm text-text-secondary">No receipts attached.</p> : <div className="mt-3 grid gap-3">{receipts.map(({ metadata, url, error, contentPending }) => <div key={metadata.receiptId} className="rounded-xl border p-3">{metadata.contentStatus !== "available" ? <ReceiptHistoricalState receipt={metadata} /> : contentPending ? <div className="flex h-16 flex-col items-center justify-center rounded-xl bg-secondary px-3 text-center text-xs text-text-secondary"><Paperclip aria-hidden="true" className="mb-1 size-5 text-text-muted" /><p>Preview arrives with receipt storage in a later update.</p></div> : url ? <a href={url} target="_blank" rel="noreferrer" aria-label={`Open ${metadata.originalFilename ?? "receipt"}`}><ReceiptPreviewImage url={url} alt={metadata.originalFilename ?? "Expense receipt"} /></a> : <div className="flex h-16 items-center justify-center rounded-xl bg-secondary text-xs text-text-secondary">{error ? "Preview unavailable" : "Loading preview"}</div>}<div className="mt-2 flex items-center justify-between gap-2"><div className="min-w-0"><p className="truncate text-xs">{metadata.originalFilename ?? "Receipt image"}</p><p className="compact-caption text-text-muted">Uploaded {formatReceiptCreatedAt(metadata.createdAt)}</p></div>{metadata.canRemoveReceipt ? <ConfirmDialog destructive title="Remove this receipt?" description="The receipt file will be removed immediately. Its metadata remains as user-deleted history." confirmLabel="Remove Receipt" trigger={<Button aria-label={`Remove ${metadata.originalFilename ?? "receipt"}`} className="size-11" disabled={!receiptMutationsEnabled} size="icon" variant="ghost"><Trash2 /></Button>} onConfirm={async () => { await expenseActions.deleteReceipt(metadata.receiptId); await load(); }} /> : null}</div></div>)}</div>}</Surface>
           <Surface className="expense-activity-panel overflow-y-auto" padding="canonical"><h2 className="panel-title">Activity</h2>{activity.length === 0 ? <p className="mt-4 text-sm text-text-secondary">No supported activity information.</p> : <ol className="mt-3 space-y-2">{activity.map((item, index) => <li key={`${item.occurredAt}-${index}`} className="rounded-xl bg-secondary p-3"><p className="text-xs font-medium capitalize">{item.action.replaceAll("-", " ")}</p><p className="compact-caption mt-1 text-text-secondary">{item.actorName} · {new Intl.DateTimeFormat("en-GB", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(item.occurredAt))}</p><p className="compact-caption text-text-secondary">Changed: {item.changedFields.join(", ")}</p></li>)}</ol>}</Surface>
         </aside>

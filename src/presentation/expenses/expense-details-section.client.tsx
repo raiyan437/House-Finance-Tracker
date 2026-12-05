@@ -7,6 +7,9 @@ import { type ExpenseFormValues } from "@/application/validation/expense-form.sc
 import type { ExpenseView } from "@/application/services/application-services";
 import type { MyCardSummaryView } from "@/application/cards/card-page";
 import { DatePicker } from "@/components/ui/date-picker";
+import { Button } from "@/components/ui/button";
+import { type PositivePoisha } from "@/domain/money/poisha";
+import { formatBdt } from "@/presentation/finance/format-bdt";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -37,6 +40,9 @@ interface ExpenseDetailsSectionProps {
   }>;
   readonly financialLocked: boolean;
   readonly amountIssue: string | undefined;
+  readonly manualAmount: PositivePoisha | undefined;
+  readonly canSwitchMode: boolean;
+  readonly setManualMode: (enabled: boolean) => void;
   readonly earliestExpenseDate: string | undefined;
   readonly businessDate: string;
   readonly dateIssue: string | undefined;
@@ -56,6 +62,9 @@ export function ExpenseDetailsSection({
   values,
   financialLocked,
   amountIssue,
+  manualAmount,
+  canSwitchMode,
+  setManualMode,
   earliestExpenseDate,
   businessDate,
   dateIssue,
@@ -70,10 +79,16 @@ export function ExpenseDetailsSection({
 }: ExpenseDetailsSectionProps) {
   return (
     <Surface
-      className="expense-details-panel order-1 space-y-3"
+      className="expense-details-panel order-1 min-w-0 space-y-3"
       padding="canonical"
     >
       <h2 className="panel-title">Expense Details</h2>
+      {canSwitchMode ? (
+        <div role="group" aria-label="Expense mode" className="flex w-full max-w-full gap-1 rounded-xl bg-secondary p-1">
+          <Button className="min-w-0 flex-1 shrink px-2 text-xs sm:text-sm" type="button" variant={draft.manual ? "ghost" : "default"} aria-pressed={!draft.manual} onClick={() => setManualMode(false)}>Single Expense</Button>
+          <Button className="min-w-0 flex-1 shrink px-2 text-xs sm:text-sm" type="button" variant={draft.manual ? "default" : "ghost"} aria-pressed={Boolean(draft.manual)} onClick={() => setManualMode(true)}>Multiple Expense</Button>
+        </div>
+      ) : draft.manual ? <p className="text-sm font-medium">Multiple Expense</p> : null}
       <div className="expense-details-fields grid gap-3 sm:grid-cols-2">
         <div className="expense-name-field space-y-2 sm:col-span-2">
           <Label htmlFor="expense-name">Expense Name</Label>
@@ -137,7 +152,11 @@ export function ExpenseDetailsSection({
         </fieldset>
         <div className="space-y-2">
           <Label htmlFor="expense-amount">Amount (BDT)</Label>
+          {draft.manual ? (
+            <Input key="manual-amount" id="expense-amount" readOnly disabled={financialLocked} aria-describedby="expense-derived-amount" value={manualAmount === undefined ? "" : formatBdt(manualAmount)} />
+          ) : (
           <Input
+            key="standard-amount"
             id="expense-amount"
             inputMode="decimal"
             disabled={financialLocked}
@@ -145,7 +164,9 @@ export function ExpenseDetailsSection({
             aria-describedby={amountIssue ? "expense-amount-error" : undefined}
             {...form.register("amountText")}
           />
-          {amountIssue ? (
+          )}
+          {draft.manual ? <p id="expense-derived-amount" className="text-caption text-text-secondary">Calculated from items</p> : null}
+          {!draft.manual && amountIssue ? (
             <p id="expense-amount-error" className="text-caption text-danger">
               {amountIssue}
             </p>

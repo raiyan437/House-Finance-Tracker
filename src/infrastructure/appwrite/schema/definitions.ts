@@ -1,6 +1,6 @@
 import { MAX_AVATAR_BYTES } from "@/domain/profile/avatar-policy";
 
-export type ColumnKind = "string" | "bigint" | "integer" | "datetime" | "boolean" | "enum";
+export type ColumnKind = "string" | "mediumtext" | "bigint" | "integer" | "datetime" | "boolean" | "enum";
 
 export interface ColumnDefinition {
   readonly key: string;
@@ -35,12 +35,13 @@ export const MAINTENANCE_FUNCTION_ID = "maintenance";
 export const MAINTENANCE_SCHEDULE = "0 0 * * *";
 export const MAINTENANCE_TIMEOUT_SECONDS = 300;
 /**
- * v9 (v1.5 Expense category icon refresh): expands only the existing optional
- * Expense iconCategory enum with electricity and loan. Historical values and
- * all other Schema V8 resources remain unchanged.
+ * v10 adds the optional, expense-row-local Manual Expense source. v9 expanded
+ * the existing optional Expense iconCategory enum with electricity and loan.
+ * Existing Expense rows remain valid without a source and require no backfill.
  */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 export const SCHEMA_METADATA_ROW_ID = "active";
+export const MANUAL_SOURCE_JSON_MAX_CHARACTERS = 4_194_303;
 export const EXPENSE_ICON_CATEGORY_ELEMENTS = Object.freeze([
   "internet", "electricity", "gas", "groceries", "food", "entertainment",
   "cigarettes", "pets", "repairs", "housing", "loan", "others",
@@ -52,6 +53,16 @@ export const SAFE_ENUM_ELEMENT_EXPANSIONS = Object.freeze([
     fromElements: Object.freeze(["internet", "gas", "groceries", "food", "entertainment", "cigarettes", "pets", "repairs", "housing", "others"]),
     toElements: EXPENSE_ICON_CATEGORY_ELEMENTS,
     schemaVersion: 9,
+  }),
+]);
+export const SAFE_OPTIONAL_COLUMN_ADDITIONS = Object.freeze([
+  Object.freeze({
+    tableId: "expenses",
+    columnKey: "manualSourceJson",
+    kind: "mediumtext" as const,
+    required: false as const,
+    fromSchemaVersion: 9,
+    toSchemaVersion: 10,
   }),
 ]);
 export const PROFILE_DISPLAY_NAME_STORAGE_CAPACITY = 16_383;
@@ -192,6 +203,7 @@ export const TABLES: readonly TableDefinition[] = [
       text("paymentRefJson", 512, true),
       text("allocationsJson", 1024, true),
       text("percentageEntriesJson", 1024, false),
+      { key: "manualSourceJson", kind: "mediumtext", required: false },
       integer("revision", true),
       text("createdBy", 64, true),
       iso("createdAt", true),

@@ -21,6 +21,7 @@ import type {
   SplitAllocation,
   SplitMethod,
 } from "../splits/split-types";
+import { manualExpenseSourcesEqual, type ManualExpenseSource } from "./manual-expense";
 
 export interface ExpenseFinancialFingerprint {
   readonly householdId: HouseholdId;
@@ -28,6 +29,7 @@ export interface ExpenseFinancialFingerprint {
   readonly payerId: UserId;
   readonly splitMethod: SplitMethod;
   readonly percentageEntries?: readonly PercentageSplitEntry[];
+  readonly manualSource?: ManualExpenseSource;
   readonly allocations: readonly SplitAllocation[];
   readonly expenseDate: ExpenseDate;
   readonly payment: ExpensePayment;
@@ -133,6 +135,7 @@ export function expenseFinancialFingerprintsEqual(
     left.payerId === right.payerId &&
     left.splitMethod === right.splitMethod &&
     percentageEntriesEqual(left.percentageEntries, right.percentageEntries) &&
+    manualExpenseSourcesEqual(left.manualSource, right.manualSource) &&
     left.expenseDate === right.expenseDate &&
     left.deleted === right.deleted &&
     left.payment.method === right.payment.method &&

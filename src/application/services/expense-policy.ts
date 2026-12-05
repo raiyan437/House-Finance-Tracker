@@ -52,6 +52,7 @@ export function financialFingerprint(
     payerId: expense.payerId,
     splitMethod: expense.splitMethod,
     percentageEntries: expense.percentageEntries,
+    manualSource: expense.manualSource,
     allocations: expense.allocations,
     expenseDate: expense.expenseDate,
     payment: expense.payment,

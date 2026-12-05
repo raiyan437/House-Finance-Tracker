@@ -30,7 +30,7 @@ function expenseListTitle(month: ExpenseListQuery["month"]): string {
 }
 
 function splitLabel(row: ExpenseListRow): string {
-  const method = row.splitMethod === "equal" ? "Equal" : row.splitMethod === "percentage" ? "Percentage" : "Amounts";
+  const method = row.manual ? "Multiple Expense" : row.splitMethod === "equal" ? "Equal" : row.splitMethod === "percentage" ? "Percentage" : "Amounts";
   return `${method} · ${row.participantCount}`;
 }
 
@@ -84,6 +84,7 @@ export function ExpensesPageClient() {
       payer: { userId: expense.payerId, displayName: payer?.displayName ?? "Unknown member", former: payer?.status === "former" },
       paymentMethod: expense.payment.method,
       splitMethod: expense.splitMethod,
+      manual: Boolean(expense.manualSource),
       participantCount: expense.allocations.length,
     };
   }), [expenses, memberById]);

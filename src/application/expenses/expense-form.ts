@@ -8,6 +8,7 @@ import {
   parsePercentageToBasisPoints,
   poisha,
   positivePoisha,
+  sumPoisha,
   summarizeAmountSplit,
   summarizePercentageSplitDraft,
   userId,
@@ -21,7 +22,15 @@ import {
   type UserId,
 } from "@/domain";
 
+import { allocateManualExpense, type ManualExpenseSource } from "@/domain/expenses/manual-expense";
+
+export interface ManualExpenseDraft {
+  readonly sharedParticipantIds: readonly string[];
+  readonly items: readonly Readonly<{ name: string; amountText: string; assigneeId: string | null }>[];
+}
+
 export interface ExpenseFormDraft {
+  readonly manual?: ManualExpenseDraft;
   readonly name: string;
   readonly iconCategory?: ExpenseIconCategory;
   readonly amountText: string;
@@ -55,6 +64,8 @@ export interface ExpenseDraftPreview {
   readonly participantCount: number;
   readonly yourShare: Poisha;
   readonly canPersist: boolean;
+  readonly manual?: ReturnType<typeof allocateManualExpense>;
+  readonly manualSource?: ManualExpenseSource;
 }
 
 export interface PreparedExpenseDraft {
@@ -66,6 +77,7 @@ export interface PreparedExpenseDraft {
   readonly allocations: readonly SplitAllocation[];
   readonly participantIds: readonly UserId[];
   readonly percentageEntries?: readonly PercentageSplitEntry[];
+  readonly manualSource?: ManualExpenseSource;
 }
 
 function message(error: unknown, fallback: string): string {
@@ -84,9 +96,76 @@ function parsePercentageEntries(
   }));
 }
 
+function previewManualExpenseDraft(
+  draft: ManualExpenseDraft,
+  issues: Partial<Record<string, string>>,
+  currentUserId: string | undefined,
+  eligibleIds: readonly string[],
+): ExpenseDraftPreview {
+  const base = { allocations: [], participantCount: 0, yourShare: poisha(0), provisional: false };
+  const validMembers = new Set(eligibleIds);
+  const items = draft.items.flatMap((item, index) => {
+    const name = item.name.trim();
+    if (!name) issues[`item-name:${index}`] = "Enter an item name.";
+    if (item.assigneeId !== null && !validMembers.has(item.assigneeId)) {
+      issues[`item-assignee:${index}`] = "Choose Shared or an eligible member.";
+    }
+    try {
+      return [{
+        name,
+        amount: positivePoisha(parseBdtToPoisha(item.amountText.trim())),
+        assigneeId: item.assigneeId,
+      }];
+    } catch {
+      issues[`item-amount:${index}`] = "Enter a positive price with up to two decimal places.";
+      return [];
+    }
+  });
+  const hasSharedItems = items.some((item) => item.assigneeId === null);
+  if (draft.items.length === 0) issues.split = "Add at least one item.";
+  if (hasSharedItems && draft.sharedParticipantIds.length === 0) {
+    issues.participants = "Select at least one member to split Shared items.";
+  } else if (hasSharedItems && draft.sharedParticipantIds.some((id) => !validMembers.has(id))) {
+    issues.participants = "Shared participants must be eligible household members.";
+  }
+  try {
+    if (Object.keys(issues).some((key) => key.startsWith("item-")) || issues.split || issues.participants) {
+      const validPriceTotal = sumPoisha(items.map(({ amount }) => amount));
+      return {
+        ...base, status: "invalid", issues, canPersist: false,
+        ...(validPriceTotal > 0 ? { amount: positivePoisha(validPriceTotal) } : {}),
+      };
+    }
+    const manualSource = {
+      items: items.map((item) => ({ ...item, assigneeId: item.assigneeId === null ? null : userId(item.assigneeId) })),
+      sharedParticipantIds: hasSharedItems ? [...draft.sharedParticipantIds].sort().map(userId) : [],
+    };
+    const manual = allocateManualExpense(manualSource);
+    const canPersist = !issues.name && !issues.expenseDateText;
+    return {
+      ...base,
+      status: canPersist ? "ready" : "invalid",
+      issues,
+      canPersist,
+      manual,
+      manualSource,
+      amount: manual.amount,
+      allocated: manual.amount,
+      remaining: poisha(0),
+      allocations: manual.allocations,
+      participantCount: manual.allocations.length,
+      yourShare: manual.allocations.find((allocation) => allocation.participantId === currentUserId)?.share ?? poisha(0),
+    };
+  } catch (error) {
+    issues.split = message(error, "The item split is invalid.");
+    return { ...base, status: "invalid", issues, canPersist: false };
+  }
+}
+
 export function previewExpenseDraft(
   draft: ExpenseFormDraft,
   currentUserId?: string,
+  eligibleManualMemberIds: readonly string[] = [],
 ): ExpenseDraftPreview {
   const issues: Partial<Record<ExpenseDraftIssueField | string, string>> = {};
   let amount: PositivePoisha | undefined;
@@ -94,14 +173,15 @@ export function previewExpenseDraft(
 
   if (!draft.name.trim()) issues.name = "Expense Name is required.";
   try {
-    amount = positivePoisha(parseBdtToPoisha(draft.amountText));
-  } catch (error) {
-    issues.amountText = message(error, "Enter a valid positive BDT amount.");
-  }
-  try {
     expenseDate(draft.expenseDateText);
   } catch (error) {
     issues.expenseDateText = message(error, "Enter a valid Expense Date.");
+  }
+  if (draft.manual) return previewManualExpenseDraft(draft.manual, issues, currentUserId, eligibleManualMemberIds);
+  try {
+    amount = positivePoisha(parseBdtToPoisha(draft.amountText));
+  } catch (error) {
+    issues.amountText = message(error, "Enter a valid positive BDT amount.");
   }
   try {
     participants = draft.participantIds.map(userId);
@@ -229,8 +309,9 @@ export function previewExpenseDraft(
 export function prepareExpenseDraft(
   draft: ExpenseFormDraft,
   currentUserId?: string,
+  eligibleManualMemberIds: readonly string[] = [],
 ): PreparedExpenseDraft {
-  const preview = previewExpenseDraft(draft, currentUserId);
+  const preview = previewExpenseDraft(draft, currentUserId, eligibleManualMemberIds);
   if (!preview.canPersist || !preview.amount) {
     throw new DomainError("INVALID_EXPENSE", "The expense form is not ready to save.");
   }
@@ -239,10 +320,13 @@ export function prepareExpenseDraft(
     iconCategory: draft.iconCategory ?? "others",
     amount: preview.amount,
     expenseDate: expenseDate(draft.expenseDateText),
-    splitMethod: draft.splitMethod,
+    splitMethod: draft.manual ? "amount" : draft.splitMethod,
+    ...(preview.manualSource ? { manualSource: preview.manualSource } : {}),
     allocations: preview.allocations,
-    participantIds: draft.participantIds.map(userId),
-    ...(draft.splitMethod === "percentage"
+    participantIds: draft.manual
+      ? preview.allocations.map(({ participantId }) => participantId)
+      : draft.participantIds.map(userId),
+    ...(!draft.manual && draft.splitMethod === "percentage"
       ? {
           percentageEntries: parsePercentageEntries(
             draft.participantIds.map(userId),

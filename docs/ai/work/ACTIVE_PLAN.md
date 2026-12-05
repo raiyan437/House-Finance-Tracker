@@ -1,6 +1,121 @@
 # Active Implementation Plan
 
-## Current authorized work — D0–D2 deployment readiness, 2026-10-14
+## Approved implementation and production release — Appwrite Multiple Expense, 2026-12-05
+
+The owner chose to add Appwrite persistence and then release the approved updates to production. Implement the same Multiple Expense source on the existing parent Expense row using an optional `manualSourceJson` mediumtext column in additive Schema V10. Keep the source, exact parent amount and allocations in one row write. A missing field remains an ordinary Single Expense. This authorizes the required additive production schema change and code release, but no rewrite or deletion of existing user records, permissions, maintenance changes, or paid service.
+
+1. Implement canonical Appwrite source serialization and strict read validation, preserving exact poisha, eligible member checks, idempotent intent, receipts/card privacy, revisions, former-member rules, confirmed-settlement locks, audit, and one parent Expense for reports and balances. Enable the production capability only after the provider can round-trip source data.
+2. Add a narrowly planned Schema V10 optional mediumtext column. Prove the planner refuses unrelated drift and safely adds only this column before updating schema metadata. Verify v9 Standard rows remain readable without backfill and that create/edit operations round-trip source and parent allocations atomically.
+3. Reconcile the local candidate with the latest `origin/main` without overwriting uncommitted work, run the release checks and provider/mock plus browser acceptance, then stage the additive schema before publishing the tested code through the existing GitHub/Appwrite pipeline. Verify production routes and read-only preservation of pre-existing tables/files/settings. Report the exact deployment, schema, CI, and live acceptance evidence.
+
+No remote operation occurs until the additive migration plan is reviewed locally and all release checks pass. Do not use production financial records for acceptance; use local synthetic fixtures and anonymous/read-only live probes.
+
+### Execution checkpoint — 2026-12-05
+
+- Local provider/domain implementation is complete. Appwrite stores the source on its one parent Expense row, maps it strictly, rejects source JSON over the mediumtext limit before a write, and fails closed on over-limit reads. The source remains part of financial intent and the existing membership, idempotency, revision, former-member and confirmed-settlement guards.
+- Production schema migration is complete: the reviewed plan added only optional `expenses.manualSourceJson` and advanced metadata V9 to V10. The follow-up plan reports all 16 tables complete, zero drift/errors and no pending operation.
+- The read-only before/after inventory preserved all table row counts. Fifteen non-schema tables and the Expense rows match by SHA-256 after excluding only the new optional field; the one schema metadata row has the expected V10/version timestamp change. Maintenance settings and deployment identity match. Direct Storage file listing was denied by the existing key's missing `files.read` scope; the Receipt metadata table (12 rows) and Profile/avatar pointers match. No credential scope was widened.
+- Local checks pass: 956 Vitest tests, TypeScript, ESLint, production build, zero-vulnerability npm audit, and 51 Appwrite-composition session-resilience browser cases. The Multiple Expense create/edit/detail/lock workflow passed in Chromium, Firefox and WebKit. The first 188-case local critical run found a 320 px mode-toggle overflow (fixed and replayed successfully in all three browsers) and one WebKit onboarding timeout (isolated replay passed). The hosted candidate checks remain a release gate.
+- Current phase status: implementation and schema migration complete; code release and anonymous/read-only production acceptance remain in progress.
+
+## Completed authorized local refinement — Add Expense names, 2026-12-05
+
+Rename the two Add Expense choices to Single Expense and Multiple Expense. Use the Multiple Expense label wherever the itemized mode is named in the expense UI. Verify the switch and saved expense labels locally.
+
+The Chromium Multiple Expense journey and the 360 px expense controls check passed. TypeScript, scoped ESLint, and whitespace checks passed.
+
+## Completed authorized local refinement — Manual Expense option icons and summary corners, 2026-12-05
+
+Use the existing Shared group icon and member avatar component in the Assign to menu. Reduce the corner radius of the reimbursement box below Split preview. Verify menu appearance, option selection, and the Summary locally.
+
+The Manual Expense Chromium journey passed, including the Shared icon, member initials fallback, keyboard selection, smaller reimbursement-box radius, and save and reload. The mobile menu trace was visually reviewed. TypeScript and scoped ESLint passed.
+
+## Completed authorized local implementation — Signup Display Name, 2026-12-05
+
+1. Add a required Display Name to Signup with the approved trimmed 1–20-character Profile rule. Validate the input in the browser, request handler, and signup service.
+2. Persist the validated name with Auth account creation so the first verified access can initialize the Profile even after a later sign-in or retry. Scope this initialization to new app signups and preserve the existing Profile, legacy fallback, and verification rules.
+3. Verify signup, verification, retry, and household name projections using local browser and in-memory provider fixtures. Record results before any separate release work.
+
+Signup stores the validated name with Appwrite Account creation so it survives a failed session or verification email. A reserved prefix on newly generated signup user IDs identifies accounts whose name can seed a missing Profile. Older accounts keep the existing fallback. Once a Profile exists, future sign-ins and product reads reuse its name. [Appwrite Account create](https://appwrite.io/docs/references/cloud/server-nodejs/account#create)
+
+Local verification passed 62 focused Vitest tests across seven files. Actual route handlers with an in-memory provider verified signup, email verification, first Profile creation, repeat login, a pending household request with the submitted name, and leader acceptance with that same name in the active member list. A Chromium signup layout and accessibility test passed at six viewport sizes. TypeScript, scoped ESLint, and the Appwrite-composition build passed. The local process policy rejected startup of the separate production-mode browser fixture server, so that additional browser replay remains unverified.
+
+## Completed authorized local refinement — Manual Expense UI, 2026-12-05
+
+1. Keep the existing Summary row divider below Personal items and remove the extra top border on Manual's Allocation Status.
+2. Remove the drag handles and drop targets. Use the project's Select trigger, popup, and options for Assign to, with a 4 px larger right inset for its chevron. Align item rows, inputs, and shared participant controls with the existing Add Expense styling.
+3. Verify the single divider, pointer and keyboard assignment, responsive control layout, item deletion, and save, reload, and lock behavior against local fixtures. Check the Standard flow as a regression.
+
+The owner approved this presentation change. The phase uses the local Add and Edit Expense paths and retains the existing financial and persistence rules.
+
+Local verification passed all three focused Chromium journeys. Manual verified a single divider and the item row layout at 390 px and 1440 px, pointer and keyboard assignment, the settled chevron inset, item deletion, persistence, and the confirmed-settlement lock. Standard percentage creation and reload passed with and without a receipt. Desktop and phone trace frames showed the aligned fields and shared Select popup. TypeScript, scoped ESLint, and whitespace checks passed.
+
+## Completed authorized local implementation — Manual Expense, 2026-12-05
+
+The owner approved an optional Manual Expense mode on Add Expense and requested implementation and local verification. Preserve Standard, existing permissions and privacy, and the single Expense contribution to balances and reports. This phase covers IndexedDB and local fixtures only. Appwrite schema, production data, deployment, commits, and paid services are outside scope.
+
+1. Record the approved requirement. Build a pure poisha allocation function using the existing Equal remainder rule. Persist item sources with the parent Expense and validate that they match its amount and shares. Apply existing membership, idempotency, revision, and financial-history guards. Reject itemized intent at the Appwrite command boundary until persistence is supported.
+2. Add the mode switch, derived amount, shared group, item editor, assignment by dropdown or drag and drop, and live per-member summary to the existing form. Show item assignments on Details and load them on Edit with existing financial locks. Keep Standard defaults and controls intact.
+3. Run automated domain, persistence and regression checks plus a local browser journey covering the approved fixture, deletion, save, reload, edit and lock. Record results and leave a loopback-only IndexedDB preview running.
+
+### Local acceptance
+
+- The Chromium journey verified dropdown assignment to Sarah and drag assignment to You. The fixture showed ৳1,400 total, ৳1,000 shared, ৳400 personal, ৳600 for You, and ৳800 for Sarah. Deleting Fish changed the total to ৳1,000, the shared subtotal to ৳600, and the member totals to ৳400 and ৳600. It saved, reloaded Details, edited an item, then rejected a stale item change after a settlement confirmation while allowing a parent Expense name change.
+- All 25 Chromium Expense journeys passed. Final scoped Chromium runs passed Manual Expense and Standard percentage with and without a receipt. The final Manual replay also checked mobile panel order and retained Standard amount when switching modes. Reviewed mobile trace frames for the item controls and reloaded Details. Chromium was the browser exercised for this phase.
+- All 944 Vitest tests passed during integrated verification. The final scoped replay passed 147 tests over expense form, application services, IndexedDB, and the in-memory Appwrite adapter. Coverage includes stable remainder poisha, self-only and non-payer-only accounting, ineligible participants, mismatched totals, changed idempotent intent, Dashboard counting the Expense once, and rejection before any unsupported provider write. TypeScript, ESLint, and diff whitespace checks passed.
+- The development server is listening on `127.0.0.1:3000` with `APP_COMPOSITION=local`. `/expenses/new` returned HTTP 200. Browser acceptance used isolated synthetic IndexedDB fixtures. A fresh browser starts with local identities and no household. Create a household as Raiyan, use DEV to switch to Sarah and request to join with its House Code, then switch back to Raiyan and accept if reproducing the two-person fixture. Open Add Expense and select Manual Expense.
+- The existing IndexedDB Expense record accepts the optional item source without a database migration. The current code reads earlier Standard records. A pre-feature build cannot read an itemized record through its strict mapper. Existing saved modes stay fixed during Edit, and the confirmed-settlement and former-member rules cover item sources even when the calculated shares do not change.
+- The Appwrite UI exposes Standard only. The trusted command and persistence boundaries reject itemized writes with `COMMANDS_UNAVAILABLE` before they can discard the source. Production item persistence requires separately approved schema, read/write, and release work.
+
+### Files changed for this phase
+
+- Requirements and tracking `docs/ai/REQUIREMENTS.md`, `docs/ai/PROJECT_STATE.md`, `docs/ai/AI_LESSONS.md`, `docs/ai/work/ACTIVE_PLAN.md`.
+- Domain `src/domain/expenses/manual-expense.ts`, `src/domain/expenses/expense-financial-fingerprint.ts`, `src/domain/records/domain-records.ts`.
+- Application `src/application/expenses/expense-form.ts`, `src/application/expenses/expense-query.ts`, `src/application/expenses/backdated-expense-confirmation.ts`, `src/application/runtime-capabilities.ts`, `src/application/services/expense-policy.ts`, `src/application/services/expense-service.ts`, `src/application/services/expense-types.ts`, `src/application/validation/expense-form.schema.ts`.
+- Persistence `src/infrastructure/indexeddb/records.ts`, `src/infrastructure/indexeddb/mappers.ts`, `src/infrastructure/indexeddb/atomic-context.ts`, `src/infrastructure/indexeddb/atomic-expense.ts`, `src/infrastructure/appwrite/runtime/command-expense.server.ts`, `src/infrastructure/appwrite/runtime/product-commands.server.ts`.
+- Expense UI in `src/presentation/expenses/` `expense-details-page.client.tsx`, `expense-details-section.client.tsx`, `expense-form-model.ts`, `expense-form-page.client.tsx`, `expense-summary-section.client.tsx`, `expenses-page.client.tsx`, `manual-expense-items.client.tsx`, `manual-expense-breakdown.tsx`.
+- Tests `src/application/expenses/expense-form.test.ts`, `src/application/services/application-services.integration.test.ts`, `src/infrastructure/appwrite/runtime/command-persistence.server.test.ts`, `src/presentation/runtime/capability-gate.test.tsx`, `tests/e2e/expenses.spec.ts`.
+
+## Completed authorized work — Public signup and household capacity, 2026-11-18
+
+The owner approved ten active members, including the leader, plus ten pending join requests per household. Both limits are implemented and locally verified in the household admission transactions. Registration, verification, and login remain available regardless of household capacity. Acceptance passed 940 Vitest tests, the signup and repeat-login browser journey in Chromium, Firefox, and WebKit, lint, TypeScript, and both optimized builds. The [public signup plan](PUBLIC_ACCOUNT_SIGNUP_PLAN_2026-11-17.md) records the 56-operation full-household deletion proof, prior auth verification, and the remaining provider and release prerequisites.
+
+The owner requests a production readiness check. Read-only production inspection confirms three active verified accounts, Schema V9, and the existing allowlisted deployment. Scoped project policy reads returned HTTP 401. The owner confirmed **Allow unlimited users** in the Console. Fresh verification and recovery email delivery and recovery session revocation still need provider testing. The [provider readiness record](PUBLIC_ACCOUNT_SIGNUP_PLAN_2026-11-17.md#production-readiness-check-on-2026-11-17) records the remaining checks.
+
+The owner authorized one temporary production Auth-only account in the connected inbox. Production Auth readiness is complete. Registration, verification delivery and confirmation, recovery delivery and reset, revocation of the prior session, and fresh login all passed. The temporary account was removed and the three pre-existing Auth accounts matched the baseline. The [production Auth acceptance record](PUBLIC_ACCOUNT_SIGNUP_PLAN_2026-11-17.md#production-auth-acceptance-on-2026-11-17) records the evidence. The owner authorizes Phase 4 production deployment through the existing GitHub and Appwrite pipeline. Stage the approved candidate, verify the release, and confirm the live Signup, Login, and verification routes.
+
+Phase 4 is complete. The updated lockfile cleared the release audit gate, the verified tree merged via PR #4, and the public origin serves Appwrite deployment `6afd1304646577366406`. Nine HTTP probes and 12 Chromium, Firefox, and WebKit cases passed against the live origin. The read-only production inventory matched before and after activation. See the [deployment and acceptance record](PUBLIC_ACCOUNT_SIGNUP_PLAN_2026-11-17.md#production-deployment-and-acceptance-on-2026-11-18) for evidence and scope.
+
+## Completed planning — OPT0 optimization planning, 2026-10-17
+
+The owner requests a whole-project performance, code-reduction, and improvement plan. **OPT0 is complete** with [the proposed optimization plan](PROJECT_OPTIMIZATION_PLAN_2026-10-17.md). Local source inspection identifies duplicate bootstrap access resolution, per-Expense owner-private Card lookups, runtime refresh/render fan-out, mapper schema construction, and bounded cleanup/assets/CI opportunities. These are candidates for measurement, not fresh performance results.
+
+Only planning/documentation is authorized. OPT1 baseline and OPT2–OPT6 implementation/acceptance remain proposed, one phase at a time; no application/dependency/provider/data change, deployment, or recurring monitoring is authorized. The existing 5,000-row overflow correction remains a separately described REQUIREMENT CHANGE awaiting owner approval. Preserve all existing uncommitted release closeout work.
+
+| Phase | Intended outcome | Status |
+| --- | --- | --- |
+| OPT0 | Source-grounded phased optimization plan with preservation and measurement gates. | Complete; documentation only. |
+| OPT1 | Reproducible current baseline and ranked implementation candidates. | Proposed; next recommended approval. |
+| OPT2 | Reduce measured production read work with adapter/privacy parity. | Proposed. |
+| OPT3 | Reduce redundant client reads/renders while preserving refresh and drafts. | Proposed. |
+| OPT4 | Remove verified unused code and consolidate true implementation/CSS duplication. | Proposed. |
+| OPT5 | Improve measured asset/dependency footprint and verification tooling. | Proposed. |
+| OPT6 | Integrated correctness/performance/visual acceptance and local handoff. | Proposed; release is separate. |
+
+## Completed authorized work — D3–D4 production deployment, 2026-10-14
+
+The owner explicitly instructs “deploy to production” after D0–D2 readiness and the successful preview review. Activate the verified `8c66ac2` candidate through PR #3 and the existing main/Appwrite pipeline, then complete live read/fixture acceptance and release closeout. This authorizes code deployment only; production user data, schema, permissions, dependencies and provider/maintenance configuration remain unchanged. Execute [the release plan](UI_RELEASE_PLAN_2026-10-14.md) sequentially.
+
+| Phase | Outcome | Status |
+| --- | --- | --- |
+| D3 — Activation | Recheck exact head/base/green CI/Ready preview, capture read-only baseline and merge the tested tree. | Complete: PR #3 merged as `36ad2ef`, tree matches tested `a0900335`; Appwrite build succeeds and six live probe paths identify active deployment `6acfb7f47d0ef44a34f5`. |
+| D4 — Live acceptance | Confirm live assets, anonymous safeguards, intercepted session/navigation/date flows and preservation metadata; record deployment/access limits. | Complete: 70 distinct live cases (57 session/anonymous plus 13 UI/touch) pass after documented external-harness corrections/scoped replay; merged-main CI passes, all 16 table digests/12 file metadata records/maintenance settings match, and final active-ID/HTTP health passes. |
+
+The closeout documents are updated locally after activation so bookkeeping cannot replace the immutable tested application artifact during release.
+
+[The completed release record](PRODUCTION_UI_RELEASE_2026-10-14.md) retains source/tree/CI/live proof and directly observed deployment `6acfb7f47d0ef44a34f5`, prior served reference `6acfade77b701cad5e6a` and older owner-confirmed `6ace4d2ce216ab03e861`. Production and the local preview are healthy. No further phase or recurring monitoring is authorized.
+
+## Completed preparation — D0–D2 deployment readiness, 2026-10-14
 
 The owner requests fixing the release gaps and getting ready for deployment. This authorizes CI/test-selection repair, candidate preparation, integrated verification and a reviewable release branch/PR/preview where access permits. Production activation, merge/push to its branch, provider/data/schema/configuration changes and deployment remain outside this preparation request. Execute sequentially against [the release plan](UI_RELEASE_PLAN_2026-10-14.md), preserving the accepted mobile/glass/F implementation and reverted colors.
 

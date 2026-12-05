@@ -131,6 +131,10 @@ const expenseSchema = z.object({
   recordVersion: expenseRecordVersion,
   ...expenseRecordFields,
   percentageEntries: z.array(percentageEntrySchema).optional(),
+  manualSource: z.object({
+    sharedParticipantIds: z.array(idText),
+    items: z.array(z.object({ name: trimmed, amount: safeInteger, assigneeId: idText.nullable() }).strict()),
+  }).strict().optional(),
   revision: safeInteger.refine((value) => value >= 1),
 }).strict();
 const legacyPrivateCardSchema = z.object({ recordVersion, expenseId: idText, ownerId: idText, cardId: idText, cardNameSnapshot: trimmed, cardTypeSnapshot: z.enum(["debit", "credit"]), colorSnapshot: trimmed }).strict();
@@ -252,14 +256,30 @@ export const migrateExpenseRecordToV3 = (
 
 export const toExpenseRecord = (value: Expense): ExpenseRecordV3 => {
   assertExpense(value);
-  return { recordVersion: 3, id: value.expenseId, householdId: value.householdId, creatorId: value.creatorId, payerId: value.payerId, name: value.name, iconCategory: expenseIconCategory(value.iconCategory), amountPoisha: value.amount, expenseDate: value.expenseDate, splitMethod: value.splitMethod, ...(value.percentageEntries === undefined ? {} : { percentageEntries: value.percentageEntries.map((entry) => ({ participantId: entry.participantId, basisPoints: entry.basisPoints })) }), allocations: value.allocations.map((item) => ({ participantId: item.participantId, sharePoisha: item.share })), paymentMethod: value.payment.method, revision: value.revision, createdAt: value.createdAt, updatedAt: value.updatedAt, ...(value.deletedAt ? { deletedAt: value.deletedAt, deletedByUserId: value.deletedByUserId } : {}) };
+  const manualSource = value.manualSource && {
+    sharedParticipantIds: [...value.manualSource.sharedParticipantIds],
+    items: value.manualSource.items.map(({ name, amount, assigneeId }) => ({ name, amount, assigneeId })),
+  };
+  return { recordVersion: 3, id: value.expenseId, householdId: value.householdId, creatorId: value.creatorId, payerId: value.payerId, name: value.name, iconCategory: expenseIconCategory(value.iconCategory), amountPoisha: value.amount, expenseDate: value.expenseDate, splitMethod: value.splitMethod, ...(value.percentageEntries === undefined ? {} : { percentageEntries: value.percentageEntries.map((entry) => ({ participantId: entry.participantId, basisPoints: entry.basisPoints })) }), ...(manualSource === undefined ? {} : { manualSource }), allocations: value.allocations.map((item) => ({ participantId: item.participantId, sharePoisha: item.share })), paymentMethod: value.payment.method, revision: value.revision, createdAt: value.createdAt, updatedAt: value.updatedAt, ...(value.deletedAt ? { deletedAt: value.deletedAt, deletedByUserId: value.deletedByUserId } : {}) };
 };
 export const fromExpenseRecord = (raw: unknown, key?: string): Expense => {
   const value = parsed(expenseSchema, raw, "expenses", key);
   return reconstructed("expenses", key, () => {
     const domain: Expense = { expenseId: expenseId(value.id), householdId: householdId(value.householdId), creatorId: userId(value.creatorId), payerId: userId(value.payerId), name: value.name, iconCategory: expenseIconCategory(value.iconCategory), amount: positivePoisha(value.amountPoisha), expenseDate: expenseDate(value.expenseDate), splitMethod: value.splitMethod, ...(value.percentageEntries === undefined ? {} : { percentageEntries: value.percentageEntries.map((entry) => Object.freeze({ participantId: userId(entry.participantId), basisPoints: basisPoints(entry.basisPoints) })) }), allocations: value.allocations.map((item) => Object.freeze({ participantId: userId(item.participantId), share: poisha(item.sharePoisha) })), payment: value.paymentMethod === "cash" ? { method: "cash" } : { method: "card", cardReference: `private:${value.id}` }, revision: value.revision, createdAt: isoInstant(value.createdAt), updatedAt: isoInstant(value.updatedAt), ...(value.deletedAt ? { deletedAt: isoInstant(value.deletedAt), deletedByUserId: userId(value.deletedByUserId!) } : {}) };
-    assertExpense(domain);
-    return Object.freeze(domain);
+    const manualSource = value.manualSource;
+    const expense: Expense = manualSource === undefined ? domain : {
+      ...domain,
+      manualSource: Object.freeze({
+        sharedParticipantIds: Object.freeze(manualSource.sharedParticipantIds.map(userId)),
+        items: Object.freeze(manualSource.items.map((item) => Object.freeze({
+          name: item.name,
+          amount: positivePoisha(item.amount),
+          assigneeId: item.assigneeId === null ? null : userId(item.assigneeId),
+        }))),
+      }),
+    };
+    assertExpense(expense);
+    return Object.freeze(expense);
   });
 };
 

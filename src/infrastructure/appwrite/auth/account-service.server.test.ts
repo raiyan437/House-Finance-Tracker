@@ -33,7 +33,7 @@ function fakeTablesDB(existingProfiles: Record<string, { displayName: string; co
 
 const verifiedUser = { $id: "user_raiyan", email: "member@test.io", status: true, emailVerification: true };
 const unverifiedUser = { $id: "user_new", email: "new@test.io", status: true, emailVerification: false };
-const signupInput = { email: "new@test.io", password: "new-password", confirmPassword: "new-password" };
+const signupInput = { displayName: "New Housemate", email: "new@test.io", password: "new-password", confirmPassword: "new-password" };
 
 function makeDeps(overrides: Partial<AuthCoreDeps> = {}): AuthCoreDeps {
   const publicAccount = (() => ({
@@ -69,12 +69,14 @@ describe("authentication core", () => {
   it("registers an arbitrary email and sends verification without creating a Profile", async () => {
     const store: Record<string, { displayName: string }> = {};
     let receivedEmail = "";
+    let receivedName = "";
     let verificationUrl = "";
     const deps = makeDeps({
       tablesDB: fakeTablesDB(store),
       publicAccount: (() => ({
-        create: async ({ email }: { email: string }) => {
+        create: async ({ email, name }: { email: string; name: string }) => {
           receivedEmail = email;
+          receivedName = name;
           return unverifiedUser;
         },
       })) as unknown as AuthCoreDeps["publicAccount"],
@@ -83,8 +85,9 @@ describe("authentication core", () => {
         createEmailVerification: async ({ url }: { url: string }) => { verificationUrl = url; },
       })) as unknown as AuthCoreDeps["sessionAccount"],
     });
-    const result = await signupWithPassword(deps, ["ip"], { ...signupInput, email: "  NEW@test.io " });
+    const result = await signupWithPassword(deps, ["ip"], { ...signupInput, displayName: " New Housemate ", email: "  NEW@test.io " });
     expect(receivedEmail).toBe("new@test.io");
+    expect(receivedName).toBe("New Housemate");
     expect(verificationUrl).toBe("https://hft.test/verify-email");
     expect(store.user_new).toBeUndefined();
     expect(result).toMatchObject({
@@ -132,10 +135,10 @@ describe("authentication core", () => {
   it("validates signup passwords independently on the server", async () => {
     const deps = makeDeps();
     await expect(signupWithPassword(deps, ["ip"], {
-      email: "raiyan@test.io", password: "short", confirmPassword: "short",
+      ...signupInput, password: "short", confirmPassword: "short",
     })).rejects.toMatchObject({ code: "INVALID_INPUT" });
     await expect(signupWithPassword(deps, ["ip"], {
-      email: "raiyan@test.io", password: "new-password", confirmPassword: "different-password",
+      ...signupInput, confirmPassword: "different-password",
     })).rejects.toMatchObject({ code: "INVALID_INPUT", message: "Passwords do not match." });
   });
 
@@ -145,9 +148,7 @@ describe("authentication core", () => {
         create: async () => { throw Object.assign(new Error("exists"), { code: 409, type: "user_already_exists" }); },
       })) as unknown as AuthCoreDeps["publicAccount"],
     });
-    const result = await signupWithPassword(deps, ["ip"], {
-      email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password",
-    });
+    const result = await signupWithPassword(deps, ["ip"], signupInput);
     expect(result).toEqual({
       status: 409,
       body: { code: "ACCOUNT_EXISTS", error: "An account already exists for this email. Sign in or reset your password." },
@@ -205,13 +206,9 @@ describe("authentication core", () => {
     tablesDB.createRow = (async (input: unknown) => { writes.push(input); return originalCreate(input as never); }) as typeof tablesDB.createRow;
     const deps = makeDeps({ tablesDB, sessionAccount: signupSession() });
     for (let attempt = 0; attempt < AUTH_THROTTLE_RULES.signup.limit; attempt += 1) {
-      await expect(signupWithPassword(deps, ["private-signup-ip"], {
-        email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password",
-      })).resolves.toMatchObject({ status: 201 });
+      await expect(signupWithPassword(deps, ["private-signup-ip"], signupInput)).resolves.toMatchObject({ status: 201 });
     }
-    await expect(signupWithPassword(deps, ["private-signup-ip"], {
-      email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password",
-    })).rejects.toMatchObject({ code: "RATE_LIMITED" });
+    await expect(signupWithPassword(deps, ["private-signup-ip"], signupInput)).rejects.toMatchObject({ code: "RATE_LIMITED" });
     expect(JSON.stringify(writes)).not.toContain("private-signup-ip");
     expect(AUTH_THROTTLE_RULES.signup).toEqual({ scope: "auth-signup", limit: 5, windowSeconds: 86_400 });
   });

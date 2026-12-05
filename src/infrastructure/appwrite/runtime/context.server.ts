@@ -115,7 +115,7 @@ export async function resolveTrustedActor(sessionSecret: string | undefined): Pr
     const account = await clients.sessionAccount(sessionSecret).get();
     const access = classifyAccount(account);
     if (access !== "authenticated") return Object.freeze({ status: access });
-    await ensureProfile(clients.tablesDB(), account.$id);
+    await ensureProfile(clients.tablesDB(), account);
     return Object.freeze({ status: "authenticated", userId: userId(account.$id), email: account.email });
   } catch (error) {
     const candidate = error as { code?: unknown; type?: unknown };

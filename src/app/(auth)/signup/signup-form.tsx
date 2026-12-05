@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
+import { signupDisplayNameSchema } from "@/application/validation/signup-display-name.schema";
+import { PROFILE_DISPLAY_NAME_MAX_LENGTH } from "@/domain/records/domain-records";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -13,6 +15,7 @@ import { PasswordField } from "@/components/ui/password-field";
 import { useAuthForm } from "../use-auth-form";
 
 const signupSchema = z.object({
+  displayName: signupDisplayNameSchema,
   email: z.string().trim().min(1, "Email is required.").email("Enter a valid email address."),
   password: z.string().min(8, "Password must be at least 8 characters.").max(256, "Password must be no more than 256 characters."),
   confirmPassword: z.string().min(1, "Confirm your password."),
@@ -46,6 +49,23 @@ export function SignupForm() {
         });
       })}
     >
+      <div className="space-y-2">
+        <Label htmlFor="signup-display-name">Display Name</Label>
+        <Input
+          id="signup-display-name"
+          autoComplete="nickname"
+          maxLength={PROFILE_DISPLAY_NAME_MAX_LENGTH}
+          required
+          aria-invalid={Boolean(form.formState.errors.displayName)}
+          aria-describedby={form.formState.errors.displayName ? "signup-display-name-error" : "signup-display-name-hint"}
+          {...form.register("displayName")}
+        />
+        {form.formState.errors.displayName ? (
+          <p id="signup-display-name-error" className="text-caption text-danger">{form.formState.errors.displayName.message}</p>
+        ) : (
+          <p id="signup-display-name-hint" className="text-caption text-text-secondary">This is the name your household will see.</p>
+        )}
+      </div>
       <div className="space-y-2">
         <Label htmlFor="signup-email">Email</Label>
         <Input

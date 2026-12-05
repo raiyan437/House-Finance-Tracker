@@ -1,6 +1,7 @@
 import { expenseDate, type ExpenseDate } from "../dates/expense-date";
 import { cardColorId, type CardColorId } from "../cards/card-color";
 import type { BalanceExpense } from "../expenses/balance-expense";
+import { assertManualExpenseAllocation, type ManualExpenseSource } from "../expenses/manual-expense";
 import { assertExpensePercentageSource } from "../expenses/expense-percentage-source";
 import { expenseIconCategory, type ExpenseIconCategory } from "../expenses/expense-icon-category";
 import { positivePoisha, type PositivePoisha } from "../money/poisha";
@@ -96,6 +97,7 @@ export interface Expense {
   readonly expenseDate: ExpenseDate;
   readonly splitMethod: SplitMethod;
   readonly percentageEntries?: readonly PercentageSplitEntry[];
+  readonly manualSource?: ManualExpenseSource;
   readonly allocations: readonly SplitAllocation[];
   readonly payment: ExpensePayment;
   readonly revision: number;
@@ -291,6 +293,9 @@ export function assertExpense(value: Expense): void {
     value.allocations,
     value.percentageEntries,
   );
+  if (value.manualSource !== undefined) {
+    assertManualExpenseAllocation(value.manualSource, value.splitMethod, value.amount, value.allocations);
+  }
   assertExpensePayment(value.payment);
   if (!Number.isSafeInteger(value.revision) || value.revision < 1) {
     throw new DomainError("INVALID_EXPENSE", "Expense revision must be a positive safe integer.");

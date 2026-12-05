@@ -36,6 +36,7 @@ async createExpense(input: Parameters<AtomicApplicationPersistence["createExpens
       expenseDate: input.expense.expenseDate,
       splitMethod: input.expense.splitMethod,
       percentageEntries: input.expense.percentageEntries,
+      manualSource: input.expense.manualSource,
       allocations: input.expense.allocations,
       paymentMethod: input.expense.payment.method,
       ...(input.selectedCardId ? { cardAssociationIdentity: input.selectedCardId } : {}),
@@ -320,6 +321,7 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
         expenseDate: input.expense.expenseDate,
         splitMethod: input.expense.splitMethod,
         percentageEntries: input.expense.percentageEntries,
+        manualSource: input.expense.manualSource,
         allocations: input.expense.allocations,
         paymentMethod: input.expense.payment.method,
         ...(input.expense.payment.method === "card"
@@ -360,6 +362,9 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
         currentFingerprint,
         proposedFingerprint,
       );
+      if (Boolean(current.manualSource) !== Boolean(input.expense.manualSource)) {
+        throw new ApplicationError("CONFLICT", "Edit must keep the saved Expense mode.");
+      }
       if (input.expense.expenseDate !== current.expenseDate) {
         assertExpenseDateWithinEntryWindow(input.expense.expenseDate, input.expense.updatedAt);
       }

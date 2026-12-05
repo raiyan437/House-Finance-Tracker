@@ -6,6 +6,7 @@ import {
   EXPENSE_NAME_STORAGE_CAPACITY,
   HOUSEHOLD_NAME_STORAGE_CAPACITY,
   MAINTENANCE_FUNCTION,
+  MANUAL_SOURCE_JSON_MAX_CHARACTERS,
   PROFILE_DISPLAY_NAME_STORAGE_CAPACITY,
   RECEIPT_MAX_FILE_BYTES,
   SCHEMA_VERSION,
@@ -18,7 +19,7 @@ function columns(table: TableDefinition): Map<string, string> {
   return new Map(table.columns.map((column) => [column.key, column.kind]));
 }
 
-describe("Appwrite schema definitions (approved Schema V9)", () => {
+describe("Appwrite schema definitions (approved Schema V10)", () => {
   it("stores every exact monetary value in a bigint column", () => {
     expect(columns(tableById("expenses")!).get("amountPoisha")).toBe("bigint");
     const settlements = columns(tableById("settlements")!);
@@ -29,6 +30,15 @@ describe("Appwrite schema definitions (approved Schema V9)", () => {
         if (column.key.toLowerCase().includes("poisha")) expect(column.kind).toBe("bigint");
       }
     }
+  });
+
+  it("stores the optional Manual Expense source on the existing parent Expense row", () => {
+    const expense = tableById("expenses")!;
+    expect(expense.columns.find((column) => column.key === "manualSourceJson")).toEqual({
+      key: "manualSourceJson", kind: "mediumtext", required: false,
+    });
+    expect(TABLES.some((table) => table.id === "expense_items")).toBe(false);
+    expect(MANUAL_SOURCE_JSON_MAX_CHARACTERS).toBe(4_194_303);
   });
 
   it("keeps private Card associations out of the general Expense row", () => {
@@ -74,7 +84,7 @@ describe("Appwrite schema definitions (approved Schema V9)", () => {
   });
 
   it("exposes a stable schema version and lookup helper", () => {
-    expect(SCHEMA_VERSION).toBe(9);
+    expect(SCHEMA_VERSION).toBe(10);
     expect(TABLES.every((table) => table.id.length <= 36 && /^[a-z_]+$/.test(table.id))).toBe(true);
     expect(tableById("missing")).toBeUndefined();
   });

@@ -19,6 +19,7 @@ test("Signup is responsive, accessible, canonical, and has independent password 
     await page.setViewportSize(viewport);
     await page.goto("/signup");
     await expect(page.getByRole("heading", { name: "Create Account" })).toBeVisible();
+    await expect(page.getByLabel("Display Name")).toHaveAttribute("autocomplete", "nickname");
     await expect(page.getByLabel("Email")).toBeVisible();
     await expect(page.getByLabel("Password", { exact: true })).toHaveAttribute("type", "password");
     await expect(page.getByLabel("Confirm Password")).toHaveAttribute("autocomplete", "new-password");

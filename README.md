@@ -1,10 +1,12 @@
 # House Finance Tracker
 
+The 2026-10-14 mobile/glass/loading UI release is live on production as `36ad2ef` / deployment `6acfb7f47d0ef44a34f5`. It preserves the original colors and financial behavior. See [the release record](docs/ai/work/PRODUCTION_UI_RELEASE_2026-10-14.md) for live acceptance, preservation and rollback evidence.
+
 Private shared household expense tracking with exact integer-poisha financials, implemented through Raiyan's AIDOS workflow.
 
 ## Current status
 
-House Finance Tracker v1.5.0, including the completed 2026-10-03 session/idle-return resilience maintenance release, is released on the full Appwrite composition at [house-finance-tracker.appwrite.network](https://house-finance-tracker.appwrite.network); the recorded release passed CI and live acceptance, and the previous application revision remains documented for rollback. See [current project state](docs/ai/PROJECT_STATE.md) for recorded release evidence and the current local maintenance scope. Every active member may view available Receipts on same-Household Expenses while upload/removal remains creator-only. Expense categories use twelve persisted semantic values through a compact, accessible icon-only selector; the v1.5 additions are `electricity` and `loan`, while historical keys remain unchanged. Schema V9 is additive and zero-drift after the approved enum expansion. Financial, Settlement, Receipt retention/quota, avatar, authentication, and Household rules are otherwise unchanged.
+House Finance Tracker v1.5.0, including the completed 2026-10-03 session/idle-return resilience maintenance release, is released on the full Appwrite composition at [house-finance-tracker.appwrite.network](https://house-finance-tracker.appwrite.network); the recorded release passed CI and live acceptance, and the previous application revision remains documented for rollback. See [current project state](docs/ai/PROJECT_STATE.md) for release evidence and the current authorized work. Every active member may view available Receipts on same-Household Expenses while upload/removal remains creator-only. Expense categories use twelve persisted semantic values through a compact, accessible icon-only selector; the v1.5 additions are `electricity` and `loan`, while historical keys remain unchanged. Additive Schema V10 stores an optional Multiple Expense item source on its existing parent Expense row; older Single Expense records need no backfill. Financial, Settlement, Receipt retention/quota, avatar, authentication, and Household rules remain unchanged.
 
 ## Commands
 
@@ -23,7 +25,7 @@ The accepted redesign and local optimization are recorded in [the optimization v
 - `npm run r5:decompression-fixture` - create the deterministic decompression-heavy rejection fixture outside Git.
 - `npm run r5:provider-status -- --site <site-id>` - print a sanitized, read-only provider status when the local operator credential has the required scopes.
 
-CI also runs the local critical Household, Expense, Settlement, Card and responsive UI journeys: all selected cases in Chromium and tagged core journeys in Firefox/WebKit. To reproduce, set `APP_COMPOSITION=local` and `HFT_CRITICAL_E2E=1`, leave `PLAYWRIGHT_BASE_URL` unset, and run `npx playwright test tests/e2e/household-onboarding.spec.ts tests/e2e/household-management.spec.ts tests/e2e/expenses.spec.ts tests/e2e/settlements.spec.ts tests/e2e/cards.spec.ts tests/e2e/ui-redesign.spec.ts tests/e2e/mobile-layout.spec.ts tests/e2e/glass-navigation.spec.ts --workers=2`. These fixtures use a fixed browser date and never access a deployed site. CI retains browser failure artifacts for seven days. WebKit uses a separate disposable persistent profile per test for native IndexedDB Blob support; receipt persistence runs on every platform without a Windows skip.
+CI also runs the local critical Household, Expense, Settlement, Card and responsive UI journeys: all selected cases in Chromium and tagged core journeys in Firefox/WebKit. To reproduce, set `APP_COMPOSITION=local` and `HFT_CRITICAL_E2E=1`, leave `PLAYWRIGHT_BASE_URL` unset, and run `npx playwright test tests/e2e/household-onboarding.spec.ts tests/e2e/household-management.spec.ts tests/e2e/expenses.spec.ts tests/e2e/settlements.spec.ts tests/e2e/cards.spec.ts tests/e2e/ui-redesign.spec.ts tests/e2e/mobile-layout.spec.ts tests/e2e/glass-navigation.spec.ts --workers=2 --retries=0`. These fixtures use a fixed browser date and never access a deployed site. CI retains browser failure artifacts for seven days. WebKit uses a separate disposable persistent profile per test for native IndexedDB Blob support; receipt persistence runs on every platform without a Windows skip.
 
 ## Dependency boundaries
 
@@ -47,7 +49,7 @@ Charts are isolated to a single lazily loaded boundary (`presentation/analytics/
 
 Appwrite work is restricted to the currently authorized release phase; completing one release phase does not authorize the next.
 
-The accepted mobile layouts, glass navigation/performance and idle-loader/phone-date refinements are being prepared for a code-only release. See [deployment readiness](docs/ai/work/DEPLOYMENT_READINESS_2026-10-14.md) and [the release plan](docs/ai/work/UI_RELEASE_PLAN_2026-10-14.md). The proposed color treatment was reverted; production activation is still pending.
+The accepted mobile layouts, glass navigation/performance and idle-loader/phone-date refinements are deployed in the completed code-only release. See [deployment readiness](docs/ai/work/DEPLOYMENT_READINESS_2026-10-14.md), [the release plan](docs/ai/work/UI_RELEASE_PLAN_2026-10-14.md) and [production closeout](docs/ai/work/PRODUCTION_UI_RELEASE_2026-10-14.md). The proposed color treatment remains reverted.
 
 ## v1.4 in-app notifications
 
