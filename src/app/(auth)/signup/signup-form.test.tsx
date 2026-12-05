@@ -14,13 +14,14 @@ describe("SignupForm", () => {
     vi.unstubAllGlobals();
   });
 
-  it("renders the approved three-field signup contract", () => {
+  it("collects a display name and the approved account credentials", () => {
     render(<SignupForm />);
+    expect(screen.getByLabelText("Display Name")).toBeRequired();
     expect(screen.getByLabelText("Email")).toHaveAttribute("type", "email");
     expect(screen.getByLabelText("Password")).toHaveAttribute("autocomplete", "new-password");
     expect(screen.getByLabelText("Confirm Password")).toHaveAttribute("type", "password");
     expect(screen.getByRole("button", { name: "Create Account" })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/display name|phone|verification/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/phone|verification/i)).not.toBeInTheDocument();
   });
 
   it("keeps Password and Confirm Password visibility independent", async () => {
@@ -43,6 +44,7 @@ describe("SignupForm", () => {
     vi.stubGlobal("fetch", request);
     const user = userEvent.setup();
     render(<SignupForm />);
+    await user.type(screen.getByLabelText("Display Name"), "Raiyan");
     await user.type(screen.getByLabelText("Email"), "raiyan@test.io");
     await user.type(screen.getByLabelText("Password"), "short");
     await user.type(screen.getByLabelText("Confirm Password"), "different");
@@ -59,6 +61,7 @@ describe("SignupForm", () => {
     )));
     const user = userEvent.setup();
     render(<SignupForm />);
+    await user.type(screen.getByLabelText("Display Name"), "New member");
     await user.type(screen.getByLabelText("Email"), "other@test.io");
     await user.type(screen.getByLabelText("Password"), "new-password");
     await user.type(screen.getByLabelText("Confirm Password"), "new-password");
@@ -75,6 +78,7 @@ describe("SignupForm", () => {
     )));
     const user = userEvent.setup();
     render(<SignupForm />);
+    await user.type(screen.getByLabelText("Display Name"), "Raiyan");
     await user.type(screen.getByLabelText("Email"), "raiyan@test.io");
     await user.type(screen.getByLabelText("Password"), "new-password");
     await user.type(screen.getByLabelText("Confirm Password"), "new-password");
@@ -84,16 +88,23 @@ describe("SignupForm", () => {
   });
 
   it("takes new users to verification after signup", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(
+    const fetchMock = vi.fn().mockResolvedValue(new Response(
       JSON.stringify({ status: "verification-required", verificationEmailSent: true }),
       { status: 201, headers: { "content-type": "application/json" } },
-    )));
+    ));
+    vi.stubGlobal("fetch", fetchMock);
     const user = userEvent.setup();
     render(<SignupForm />);
     await user.type(screen.getByLabelText("Email"), "raiyan@test.io");
     await user.type(screen.getByLabelText("Password"), "new-password");
     await user.type(screen.getByLabelText("Confirm Password"), "new-password");
     await user.click(screen.getByRole("button", { name: "Create Account" }));
+    expect(await screen.findByText("Enter your display name.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Display Name")).toHaveFocus();
+    expect(fetchMock).not.toHaveBeenCalled();
+    await user.type(screen.getByLabelText("Display Name"), "  রাইয়ান  ");
+    await user.click(screen.getByRole("button", { name: "Create Account" }));
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith("/verify-email"));
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toMatchObject({ displayName: "রাইয়ান" });
   });
 });

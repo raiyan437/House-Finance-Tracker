@@ -81,6 +81,9 @@ export async function applySchemaPlan(
     for (const operation of plan.safeEnumElementExpansions) {
       performed.push(`column:enum-expand ${operation.tableId}.${operation.columnKey} (${operation.fromElements.length} -> ${operation.toElements.length})`);
     }
+    for (const operation of plan.safeOptionalColumnAdditions) {
+      performed.push(`column:add ${operation.tableId}.${operation.columnKey} (${operation.kind}, optional)`);
+    }
     for (const entry of plan.tables) {
       performed.push(`table:create ${entry.table.id} (${entry.columns.length} columns, ${entry.indexes.length} indexes)`);
       for (const column of entry.columns) performed.push(`column:create ${entry.table.id}.${column.key} (${column.kind})`);
@@ -305,6 +308,9 @@ async function createColumn(tablesDB: TablesDB, tableId: string, column: ColumnD
   switch (column.kind) {
     case "string":
       await tablesDB.createStringColumn({ databaseId: DATABASE_ID, tableId, key: column.key, size: column.size ?? 255, required: column.required, xdefault: column.required ? undefined : (column.default as string | undefined) ?? "" });
+      return;
+    case "mediumtext":
+      await tablesDB.createMediumtextColumn({ databaseId: DATABASE_ID, tableId, key: column.key, required: column.required, xdefault: column.default as string | undefined });
       return;
     case "bigint":
       await tablesDB.createBigIntColumn({ databaseId: DATABASE_ID, tableId, key: column.key, required: column.required, xdefault: column.required ? undefined : BigInt(0) });

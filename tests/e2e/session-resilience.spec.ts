@@ -43,10 +43,11 @@ test.describe("production session resilience", () => {
     let signedIn = false;
     let verified = false;
     let confirmationCalls = 0;
+    const displayName = "New Housemate";
     const email = "first-account@outside.test";
     const password = "fixture-password";
     await page.route("**/api/auth/signup", async (route) => {
-      expect(route.request().postDataJSON()).toEqual({ email, password, confirmPassword: password });
+      expect(route.request().postDataJSON()).toEqual({ displayName, email, password, confirmPassword: password });
       signedIn = true;
       await route.fulfill({ status: 201, json: { status: "verification-required", verificationEmailSent: false } });
     });
@@ -69,7 +70,11 @@ test.describe("production session resilience", () => {
     await page.route("**/api/app/bootstrap", async (route) => {
       if (!signedIn) await route.fulfill({ status: 401, json: { error: "Sign in to continue." } });
       else if (!verified) await route.fulfill({ status: 403, json: { code: "EMAIL_VERIFICATION_REQUIRED", error: "Verify your email to continue." } });
-      else await route.fulfill({ json: bootstrap() });
+      else {
+        const fixture = bootstrap();
+        fixture.data.session.displayName = displayName;
+        await route.fulfill({ json: fixture });
+      }
     });
     await page.route("**/api/auth/logout", async (route) => {
       signedIn = false;
@@ -83,6 +88,7 @@ test.describe("production session resilience", () => {
 
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/signup");
+    await page.getByLabel("Display Name").fill(`  ${displayName}  `);
     await page.getByLabel("Email").fill(email);
     await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByLabel("Confirm Password").fill(password);
@@ -107,6 +113,7 @@ test.describe("production session resilience", () => {
     await page.getByRole("button", { name: "Confirm email" }).click();
     await expect(page).toHaveURL(/\/household$/);
     await expect(page.getByRole("heading", { name: "Household", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Your profile" })).toHaveAccessibleDescription(/New Housemate/);
     await page.reload();
     await expect(page.getByRole("heading", { name: "Household", exact: true })).toBeVisible();
 

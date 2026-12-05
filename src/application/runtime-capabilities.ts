@@ -9,6 +9,7 @@
 export interface ProductCapabilities {
   readonly householdMutations: boolean;
   readonly expenseMutations: boolean;
+  readonly manualExpenseMutations: boolean;
   readonly settlementMutations: boolean;
   readonly cardMutations: boolean;
   /** Metadata lifecycle writes (upload/delete). Binary reads are separate. */
@@ -23,6 +24,7 @@ export interface ProductCapabilities {
 export const FULL_LOCAL_CAPABILITIES: ProductCapabilities = Object.freeze({
   householdMutations: true,
   expenseMutations: true,
+  manualExpenseMutations: true,
   settlementMutations: true,
   cardMutations: true,
   receiptMutations: true,
@@ -36,6 +38,7 @@ export const FULL_LOCAL_CAPABILITIES: ProductCapabilities = Object.freeze({
 export const PRODUCTION_READ_ONLY_CAPABILITIES: ProductCapabilities = Object.freeze({
   householdMutations: false,
   expenseMutations: false,
+  manualExpenseMutations: false,
   settlementMutations: false,
   cardMutations: false,
   receiptMutations: false,
@@ -49,6 +52,7 @@ export const PRODUCTION_READ_ONLY_CAPABILITIES: ProductCapabilities = Object.fre
 export const PRODUCTION_R2_CAPABILITIES: ProductCapabilities = Object.freeze({
   householdMutations: true,
   expenseMutations: false,
+  manualExpenseMutations: false,
   settlementMutations: false,
   cardMutations: false,
   receiptMutations: false,
@@ -68,6 +72,7 @@ export const PRODUCTION_R3_CARD_CAPABILITIES: ProductCapabilities = Object.freez
 export const PRODUCTION_R3_EXPENSE_CAPABILITIES: ProductCapabilities = Object.freeze({
   ...PRODUCTION_R3_CARD_CAPABILITIES,
   expenseMutations: true,
+  manualExpenseMutations: true,
 });
 
 /** R3E production plane: all approved financial commands are complete; R4 Receipt actions remain gated. */

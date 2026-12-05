@@ -13,6 +13,30 @@ const base: ExpenseFormDraft = {
 };
 
 describe("expense form financial preparation", () => {
+  it("shows the valid price total while blocking incomplete rows or ineligible assignments", () => {
+    const preview = previewExpenseDraft({
+      ...base,
+      manual: {
+        sharedParticipantIds: [],
+        items: [
+          { name: "Chicken", amountText: "400", assigneeId: null },
+          { name: "", amountText: "0", assigneeId: "" },
+        ],
+      },
+    }, "user-a", ["user-a", "user-b"]);
+    expect(preview).toMatchObject({
+      canPersist: false,
+      amount: 40_000,
+      allocations: [],
+      issues: {
+        participants: expect.any(String),
+        "item-name:1": expect.any(String),
+        "item-amount:1": expect.any(String),
+        "item-assignee:1": expect.any(String),
+      },
+    });
+  });
+
   it("returns canonical equal allocations and retains zero shares", () => {
     const preview = previewExpenseDraft(
       { ...base, amountText: "0.01" },

@@ -118,6 +118,48 @@ describe("strict provider row mappers", () => {
     }))).toThrow();
   });
 
+  it("round-trips an optional Manual Expense source and leaves older Standard rows unchanged", () => {
+    const source = {
+      sharedParticipantIds: ["u1"],
+      items: [
+        { name: "Shared greens", amount: 100, assigneeId: null },
+        { name: "Personal bread", amount: 200, assigneeId: "u1" },
+      ],
+    };
+    const expense = mapExpense(row("e_manual", {
+      householdId: "h1", expenseDate: "2026-08-01", amountPoisha: "300",
+      payerId: "u1", createdBy: "u1", splitMethod: "amount", name: "Groceries",
+      paymentMethod: "cash", paymentRefJson: "{}", allocationsJson: JSON.stringify([{ participantId: "u1", sharePoisha: "300" }]),
+      percentageEntriesJson: null, manualSourceJson: JSON.stringify(source),
+      revision: 1, createdAt: INSTANT, updatedAt: INSTANT,
+    }));
+    expect(expense.manualSource).toEqual(source);
+
+    const legacy = mapExpense(row("e_standard_legacy", {
+      householdId: "h1", expenseDate: "2026-08-01", amountPoisha: "300",
+      payerId: "u1", createdBy: "u1", splitMethod: "equal", name: "Old groceries",
+      paymentMethod: "cash", paymentRefJson: "{}", allocationsJson: JSON.stringify([{ participantId: "u1", sharePoisha: "300" }]),
+      revision: 1, createdAt: INSTANT, updatedAt: INSTANT,
+    }));
+    expect(legacy).not.toHaveProperty("manualSource");
+
+    expect(() => mapExpense(row("e_manual_mismatch", {
+      householdId: "h1", expenseDate: "2026-08-01", amountPoisha: "301",
+      payerId: "u1", createdBy: "u1", splitMethod: "amount", name: "Groceries",
+      paymentMethod: "cash", paymentRefJson: "{}", allocationsJson: JSON.stringify([{ participantId: "u1", sharePoisha: "301" }]),
+      manualSourceJson: JSON.stringify(source), revision: 1, createdAt: INSTANT, updatedAt: INSTANT,
+    }))).toThrow();
+  });
+
+  it("rejects an item source larger than the Appwrite mediumtext column limit", () => {
+    expect(() => mapExpense(row("e_manual_too_large", {
+      householdId: "h1", expenseDate: "2026-08-01", amountPoisha: "1",
+      payerId: "u1", createdBy: "u1", splitMethod: "amount", name: "Groceries",
+      paymentMethod: "cash", paymentRefJson: "{}", allocationsJson: JSON.stringify([{ participantId: "u1", sharePoisha: "1" }]),
+      manualSourceJson: "x".repeat(4_194_304), revision: 1, createdAt: INSTANT, updatedAt: INSTANT,
+    }))).toThrow();
+  });
+
   it("normalizes legacy Expense icons and maps validated plain-text comments", () => {
     const legacy = mapExpense(row("e_legacy", {
       householdId: "h1", expenseDate: "2026-08-01", amountPoisha: "100",

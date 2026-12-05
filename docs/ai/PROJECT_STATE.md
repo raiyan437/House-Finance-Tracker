@@ -1,12 +1,46 @@
 # Project State
 
+## Signup Display Name local snapshot — 2026-12-05
+
+Signup now requires a Display Name. The entered name initializes the first verified Profile and appears under the same identity in pending join requests and active Household membership. Existing Profile names and the fallback for older accounts are preserved. See the [local implementation and verification](work/ACTIVE_PLAN.md#completed-authorized-local-implementation--signup-display-name-2026-12-05).
+
+## Manual Expense / Schema V10 snapshot — 2026-12-05
+
+The owner-approved Manual Expense mode is implemented for IndexedDB and Appwrite. Both adapters store item assignments on one parent Expense; Standard splits remain unchanged, and existing membership, idempotency, revision, former-member, and confirmed-settlement rules apply. Production Schema V10 is additively migrated with one optional source field and no backfill. See the [approved implementation and release checkpoint](work/ACTIVE_PLAN.md#approved-implementation-and-production-release--appwrite-multiple-expense-2026-12-05).
+
+The [Manual Expense UI refinement](work/ACTIVE_PLAN.md#completed-authorized-local-refinement--manual-expense-ui-2026-12-05) uses the shared Select as the sole assignment control, aligns the item and participant controls with Add Expense, and leaves one Summary divider below Personal items. Local desktop and phone checks passed.
+
+## Current public signup snapshot — 2026-11-18
+
+Public email and password signup is live on Appwrite Sites deployment `6afd1304646577366406` after [PR #4](https://github.com/raiyan437/House-Finance-Tracker/pull/4) merged into `main` as `546c8c4`. Users verify their email before accessing the product. Existing account IDs and Profiles are reused, with `Member` as the default for a missing Profile. The local IndexedDB composition uses fixture identities. See the [release acceptance record](work/PUBLIC_ACCOUNT_SIGNUP_PLAN_2026-11-17.md#production-deployment-and-acceptance-on-2026-11-18).
+
+Households support ten active members, including the leader, and ten pending requests. Both limits are enforced in the admission transactions. The Appwrite fixture stages 56 operations to delete a household at both limits. The owner confirmed **Allow unlimited users** in Appwrite. [Production Auth acceptance](work/PUBLIC_ACCOUNT_SIGNUP_PLAN_2026-11-17.md#production-auth-acceptance-on-2026-11-17) passed using one temporary account that was removed before rollout. The before-and-after deployment inventories match for the three existing accounts, 16 database tables, 15 stored-file metadata records, schema, and receipt and maintenance settings.
+
+## Current planning snapshot — 2026-10-17
+
+The owner requests a whole-project optimization and code-reduction plan. **OPT0 planning is complete:** [the plan](work/PROJECT_OPTIMIZATION_PLAN_2026-10-17.md) prioritizes measurement, duplicate/bootstrap and owner-private history reads, runtime refresh/render fan-out, proven cleanup, asset/dependency footprint, and verification tooling. It builds on the completed October 11–14 optimizations and preserves the accepted UI, exact poisha, privacy, history, and both compositions. OPT1–OPT6 are proposed and require sequential phase authorization through the active plan; this request authorizes no implementation or release.
+
+This is local source/document review only, with no fresh performance/test/build/audit or production-health claim. Application source, dependencies, provider configuration and user data remain unchanged. Existing uncommitted release closeout documents are preserved. The known 5,000-row complete-history overflow behavior remains unchanged and separately approval-gated. The production snapshot below is the last recorded deployment evidence.
+
 ## Current snapshot — 2026-10-14
+
+The owner-authorized mobile/glass/loading UI release is live at [house-finance-tracker.appwrite.network](https://house-finance-tracker.appwrite.network). PR #3 merges as `36ad2eff74dbfa5be43a13822bcd0341cb2ecd3f`; the actual tree matches tested candidate `8c66ac2`. Appwrite build success and public live response headers identify active deployment `6acfb7f47d0ef44a34f5`. v1.5.0/Schema V9, original colors, financial/API behavior and the approved desktop identity remain; Credits stays removed.
+
+[Merged-main CI 38604657281](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/38604657281) passes all jobs: 925 tests, 185 critical journeys without retries, 48 intercepted session cases, static/build/audit checks. All 70 distinct live cases pass: 57 session/anonymous cases and 13 desktop/mobile/touch cases after documented external-harness corrections and scoped replay, with no automatic retries. Settled desktop/phone captures are visually reviewed. GET-only preservation matches all 16 table digests, 12 stored-file metadata records and maintenance settings exactly. [The release record](work/PRODUCTION_UI_RELEASE_2026-10-14.md) retains activation, harness correction and rollback/access evidence. No user record/file, schema, permission or provider/maintenance configuration changes.
+
+The observed prior served deployment `6acfade77b701cad5e6a` and older owner-confirmed Ready ID `6ace4d2ce216ab03e861` are retained for rollback. Public assets already showed the accepted UI before this merge; the public header identifies the artifact without establishing its prior activation cause. Site/Auth API inspection remains 401; credentials are not widened.
+
+### Historical production snapshot — 2026-10-13
 
 House Finance Tracker v1.5.0/Schema V9 now serves the accepted redesign and optimization in production. [PR #2](https://github.com/raiyan437/House-Finance-Tracker/pull/2) merged on 2026-10-13 as `fe346ecb2965a29308b6ed5ee6d7f894c8a979c6`; Appwrite reports build success and the live UI/favicon match the committed implementation. The independent IndexedDB composition remains available. Production inspection used GET-only inventory and anonymous reads; no user record or stored file was changed or deleted.
 
 The UI release passes [merged-main CI 38418095182](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/38418095182): 924 tests/117 files, 132 critical browser journeys, 36 intercepted session cases, lint, types, builds and strict audit. Final live acceptance passes 36/36 across all three browsers with no retries, using an API fixture barrier. All 16 production table digests and all 12 stored-file metadata/signature digests match before/after; maintenance configuration is identical. Pre-release source `7a47d0e` is the current code rollback reference. PR #1/CI 37123303021 remain historical maintenance-release evidence.
 
 ## Current authorized work
+
+**Public signup production deployment and acceptance are complete.** See the [active plan](work/ACTIVE_PLAN.md) for the evidence. OPT0 remains a completed [optimization proposal](work/PROJECT_OPTIMIZATION_PLAN_2026-10-17.md). The dated release and implementation paragraphs below retain historical authorization and completion evidence.
+
+**D3–D4 production deployment and live acceptance are complete.** The owner explicitly requests production deployment. The verified candidate is merged and served through the existing pipeline; closeout documents are maintained locally so bookkeeping does not trigger an additional production deployment. Production and the normal local preview are healthy. The [active plan](work/ACTIVE_PLAN.md) records the completed sequential gates; no further phase or recurring monitoring is authorized. Earlier “unactivated” readiness statements below describe their pre-deployment checkpoints.
 
 **D0–D1 readiness is complete; D2 candidate handoff is prepared.** The owner authorizes fixing release gaps and getting ready for deployment. Candidate branch `codex/mobile-glass-ui-release` preserves the accepted mobile/glass/F changes and reverted colors, based on refreshed remote `0ae12b1`. CI now selects the new mobile/glass suites and all seven tagged responsive Expense cases across three engines; an intercepted Appwrite Expense/date regression is added. Clean install, 925 unit tests, all 185 critical cases, 48 session fixtures, both optimized builds, audit and static checks pass locally. [The readiness record](work/DEPLOYMENT_READINESS_2026-10-14.md) retains both interrupted runs, scoped harness corrections, complete affected-suite replay and actual production-composition captures. Application source is unchanged during preparation. The release PR records exact-head hosted/preview results; production activation remains gated. Rollback Ready ID `6ace4d2ce216ab03e861` is owner-confirmed, with Site API/browser access limits disclosed. No production activation, provider/data/schema/configuration change occurs.
 

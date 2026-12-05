@@ -68,6 +68,7 @@ export class AppwriteExpenseCommands implements Pick<AtomicApplicationPersistenc
           expenseDate: expense.expenseDate,
           splitMethod: expense.splitMethod,
           percentageEntries: expense.percentageEntries,
+          manualSource: expense.manualSource,
           allocations: expense.allocations,
           paymentMethod: expense.payment.method,
           ...(input.selectedCardId ? { cardAssociationIdentity: input.selectedCardId } : {}),
@@ -205,6 +206,7 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
           expenseDate: proposed.expenseDate,
           splitMethod: proposed.splitMethod,
           percentageEntries: proposed.percentageEntries,
+          manualSource: proposed.manualSource,
           allocations: proposed.allocations,
           paymentMethod: proposed.payment.method,
           ...(proposed.payment.method === "card"

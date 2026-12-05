@@ -14,6 +14,8 @@ vi.mock("@/infrastructure/appwrite/auth/route-helpers.server", () => ({
 
 import { POST } from "./route";
 
+const signupInput = { displayName: "Raiyan", email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password" };
+
 function request(body: unknown): NextRequest {
   return new Request("https://hft.test/api/auth/signup", {
     method: "POST",
@@ -26,7 +28,7 @@ describe("signup route input boundary", () => {
   it("rejects forged identity fields structurally", async () => {
     mocks.signup.mockReset();
     const response = await POST(request({
-      email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password", userId: "forged-user",
+      ...signupInput, userId: "forged-user",
     }));
     expect(response.status).toBe(400);
     expect(mocks.signup).not.toHaveBeenCalled();
@@ -35,9 +37,15 @@ describe("signup route input boundary", () => {
   it("passes only validated signup intent and the request IP", async () => {
     mocks.signup.mockReset();
     mocks.signup.mockResolvedValue({ status: 201, body: { status: "verification-required" } });
-    const input = { email: "raiyan@test.io", password: "new-password", confirmPassword: "new-password" };
-    const response = await POST(request(input));
+    const response = await POST(request({ ...signupInput, displayName: "  Raiyan  " }));
     expect(response.status).toBe(201);
-    expect(mocks.signup).toHaveBeenCalledWith(mocks.deps, ["198.51.100.9"], input);
+    expect(mocks.signup).toHaveBeenCalledWith(mocks.deps, ["198.51.100.9"], signupInput);
+  });
+
+  it.each([undefined, "   ", "x".repeat(21)])("rejects an invalid Display Name before signup", async (displayName) => {
+    mocks.signup.mockReset();
+    const response = await POST(request({ ...signupInput, displayName }));
+    expect(response.status).toBe(400);
+    expect(mocks.signup).not.toHaveBeenCalled();
   });
 });

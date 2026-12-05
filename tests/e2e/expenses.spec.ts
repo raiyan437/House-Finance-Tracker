@@ -194,6 +194,126 @@ async function insertConfirmedSettlement(
   );
 }
 
+test("Multiple Expense allocates one purchase, persists its items, and honors a new financial lock", { tag: "@critical" }, async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const failures: string[] = [];
+  page.on("pageerror", (error) => failures.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") failures.push(message.text());
+  });
+  await page.route("**/*", (route) => new URL(route.request().url()).hostname === "127.0.0.1" ? route.continue() : route.abort());
+  await page.goto("/expenses/new");
+  await expect(page.getByRole("button", { name: "Single Expense", exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.getByLabel("Amount (BDT)").fill("12.34");
+  await page.getByRole("button", { name: "Multiple Expense" }).click();
+  const detailsHeading = await page.getByRole("heading", { name: "Expense Details", exact: true }).boundingBox();
+  const itemsHeading = await page.getByRole("heading", { name: "Split Expense", exact: true }).boundingBox();
+  expect(detailsHeading!.y).toBeLessThan(itemsHeading!.y);
+  await page.getByRole("button", { name: "Single Expense", exact: true }).click();
+  await expect(page.getByLabel("Amount (BDT)")).toHaveValue("12.34");
+  await page.getByRole("button", { name: "Multiple Expense" }).click();
+  await page.getByLabel("Expense Name").fill("Grocery run");
+  await page.getByRole("button", { name: "Create Expense" }).click();
+  await expect(page.getByText("Add at least one item.")).toBeVisible();
+
+  const items = [
+    ["Spinach", "80"],
+    ["Vegetables", "120"],
+    ["Fish", "400"],
+    ["Chicken", "400"],
+    ["Cream", "300"],
+    ["Chips", "100"],
+  ];
+  for (const [index, [name, amount]] of items.entries()) {
+    await page.getByRole("button", { name: "Add item" }).click();
+    await page.getByRole("textbox", { name: `Item ${index + 1} name` }).fill(name);
+    await page.getByRole("textbox", { name: `Item ${index + 1} price (BDT)` }).fill(amount);
+  }
+  await page.getByRole("group", { name: "Shared participants" }).getByLabel("John").uncheck();
+  await expect(page.getByRole("group", { name: "Items", exact: true }).locator('[draggable="true"]')).toHaveCount(0);
+  await expect(page.getByText("Drag items here to assign")).toHaveCount(0);
+  await page.getByRole("combobox", { name: "Assign to for item 5" }).click();
+  await expect(page.getByRole("option", { name: "Shared", exact: true }).locator("svg.lucide-users")).toBeVisible();
+  const sarahOption = page.getByRole("option", { name: "Sarah only", exact: true });
+  await expect(sarahOption.locator('[data-slot="avatar-fallback"]')).toHaveText("S");
+  await sarahOption.click();
+  const creatorAssignment = page.getByRole("combobox", { name: "Assign to for item 6" });
+  await creatorAssignment.press("Enter");
+  await expect(page.getByRole("listbox")).toBeVisible();
+  await page.keyboard.press("y");
+  await expect(page.getByRole("option", { name: "You only" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(creatorAssignment).toHaveText("You only");
+  await expect.poll(() => creatorAssignment.evaluate((trigger) => {
+    const chevron = trigger.querySelector("svg")!;
+    return trigger.getBoundingClientRect().right - chevron.getBoundingClientRect().right;
+  })).toBeGreaterThanOrEqual(16);
+
+  const summary = page.getByRole("complementary", { name: "Expense summary and actions" });
+  const shares = summary.getByRole("table", { name: "Multiple Expense split by member" });
+  await expect(page.getByLabel("Amount (BDT)")).toHaveValue("৳1,400.00");
+  await expect(shares.getByRole("row", { name: "You ৳500.00 ৳100.00 ৳600.00" })).toBeVisible();
+  await expect(shares.getByRole("row", { name: "Sarah ৳500.00 ৳300.00 ৳800.00" })).toBeVisible();
+  const reimbursement = summary.getByText("Sarah owes you ৳800.00 for this expense.");
+  await expect(reimbursement).toBeVisible();
+  await expect(reimbursement.locator("..")).toHaveClass(/\brounded-lg\b/);
+  await expect(summary.getByText("৳1,000.00", { exact: true })).toBeVisible();
+  await expect(summary.getByText("৳400.00", { exact: true })).toBeVisible();
+  const personalItems = summary.getByText("Personal items", { exact: true }).locator("..");
+  const personalItemsDividers = () => personalItems.evaluate((row) => [
+    getComputedStyle(row).borderBottomWidth,
+    getComputedStyle(row.nextElementSibling!).borderTopWidth,
+  ]);
+  expect(await personalItemsDividers()).toEqual(["1px", "0px"]);
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  expect(await personalItemsDividers()).toEqual(["1px", "0px"]);
+  const itemName = await page.getByRole("textbox", { name: "Item 6 name" }).boundingBox();
+  const assignment = await creatorAssignment.boundingBox();
+  expect(assignment!.y).toBeCloseTo(itemName!.y, 0);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  await page.getByRole("button", { name: "Delete Fish" }).click();
+  await expect(page.getByLabel("Amount (BDT)")).toHaveValue("৳1,000.00");
+  await expect(shares.getByRole("row", { name: "You ৳300.00 ৳100.00 ৳400.00" })).toBeVisible();
+  await expect(shares.getByRole("row", { name: "Sarah ৳300.00 ৳300.00 ৳600.00" })).toBeVisible();
+  await expect(summary.getByText("Sarah owes you ৳600.00 for this expense.")).toBeVisible();
+  expect(await page.evaluate(() => {
+    const root = document.documentElement;
+    return root.scrollWidth <= root.clientWidth;
+  })).toBe(true);
+  await page.getByRole("button", { name: "Create Expense" }).click();
+  await expect(page.getByRole("heading", { name: "Grocery run" })).toBeVisible();
+  const detailsUrl = page.url();
+  await page.reload();
+  await expect(page.getByRole("heading", { name: "Expense items" })).toBeVisible();
+  await expect(page.getByText("Multiple Expense", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Fish", { exact: true })).toHaveCount(0);
+  await expect(page.getByText("Cream", { exact: true }).locator("..")).toContainText("Sarah only");
+  await expect(page.getByText("Chips", { exact: true }).locator("..")).toContainText("You only");
+
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Item 4 name" })).toHaveValue("Cream");
+  await page.getByRole("textbox", { name: "Item 4 name" }).fill("Body cream");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByText("Body cream", { exact: true })).toBeVisible();
+
+  await page.getByRole("link", { name: "Edit", exact: true }).click();
+  await page.getByRole("textbox", { name: "Item 4 name" }).fill("Stale rename");
+  await insertConfirmedSettlement(page, "settlement-manual-lock", "2026-09-13T12:00:00.000Z");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page.getByText("Financial details are locked", { exact: true })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Item 4 name" })).toHaveValue("Body cream");
+  await expect(page.getByRole("combobox", { name: "Assign to for item 4" })).toBeDisabled();
+  await page.getByLabel("Expense Name").fill("Grocery run after review");
+  await page.getByRole("button", { name: "Save Changes" }).click();
+  await expect(page).toHaveURL(detailsUrl);
+  await expect(page.getByRole("heading", { name: "Grocery run after review" })).toBeVisible();
+  await expect(page.getByText("Body cream", { exact: true })).toBeVisible();
+  expect(failures).toEqual([]);
+});
+
 test("expense list composes filters and opens accessible desktop rows", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (message) => {

@@ -42,6 +42,10 @@ function recordingClients(
       calls.push(`col:str:${tableId}.${key}`);
       columns.push({ tableId, key, status: "available", size, type: "string", required });
     },
+    createMediumtextColumn: async ({ tableId, key, required }: { tableId: string; key: string; required: boolean }) => {
+      calls.push(`col:mediumtext:${tableId}.${key}`);
+      columns.push({ tableId, key, status: "available", type: "mediumtext", required });
+    },
     createBigIntColumn: async ({ tableId, key }: { tableId: string; key: string }) => {
       calls.push(`col:bigint:${tableId}.${key}`);
       columns.push({ tableId, key, status: "available" });
@@ -130,6 +134,12 @@ function completeColumnsWithLegacyExpenseCategories() {
   })));
 }
 
+function completeColumnsWithoutManualSource() {
+  return TABLES.flatMap((table) => table.columns
+    .filter((column) => table.id !== "expenses" || column.key !== "manualSourceJson")
+    .map((column) => ({ tableId: table.id, key: column.key, status: "available", type: column.kind, required: column.required, size: column.size, elements: column.elements })));
+}
+
 function completeIndexes() {
   return TABLES.flatMap((table) => table.indexes.map((index) => ({
     tableId: table.id,
@@ -180,6 +190,7 @@ describe("schema bootstrap applier", () => {
       drifts: [],
       safeStringCapacityIncreases: [{ tableId: "households", columnKey: "name", fromSize: 64, toSize: 16_383, required: true }],
       safeEnumElementExpansions: [],
+      safeOptionalColumnAdditions: [],
     };
     await applySchemaPlan(plan, clients, { dryRun: false, pollIntervalMs: 1, barrierTimeoutMs: 50 });
     expect(clients.calls).toContain("col:widen:households.name:16383:null");
@@ -196,6 +207,7 @@ describe("schema bootstrap applier", () => {
       metadataRowVersion: 2, createMetadataRow: true, provisioning: [], errors: [], drifts: [],
       safeStringCapacityIncreases: [{ tableId: "households", columnKey: "name", fromSize: 64, toSize: 16_383, required: true }],
       safeEnumElementExpansions: [],
+      safeOptionalColumnAdditions: [],
     };
     await expect(applySchemaPlan(plan, clients, { dryRun: false })).rejects.toThrow(/provider rejected widening/);
     expect(clients.calls).not.toContain(`row:${SCHEMA_METADATA_ROW_ID}`);
@@ -209,6 +221,7 @@ describe("schema bootstrap applier", () => {
       metadataRowVersion: 4, createMetadataRow: true, provisioning: [], errors: [], drifts: [],
       safeStringCapacityIncreases: [{ tableId: "profiles", columnKey: "displayName", fromSize: 64, toSize: 16_383, required: true }],
       safeEnumElementExpansions: [],
+      safeOptionalColumnAdditions: [],
     };
     await applySchemaPlan(plan, clients, { dryRun: false, pollIntervalMs: 1, barrierTimeoutMs: 50 });
     expect(clients.calls).toContain("col:widen:profiles.displayName:16383:null");
@@ -229,10 +242,33 @@ describe("schema bootstrap applier", () => {
         toElements: ["internet", "electricity", "gas", "groceries", "food", "entertainment", "cigarettes", "pets", "repairs", "housing", "loan", "others"],
         required: false,
       }],
+      safeOptionalColumnAdditions: [],
     };
     await applySchemaPlan(plan, clients, { dryRun: false, pollIntervalMs: 1, barrierTimeoutMs: 50 });
     expect(clients.calls).toContain("col:enum-expand:expenses.iconCategory:12");
     expect(clients.calls.at(-1)).toBe(`row:${SCHEMA_METADATA_ROW_ID}`);
+  });
+
+  it("adds only the optional Manual Expense column and advances metadata after readiness", async () => {
+    const clients = recordingClients(completeColumnsWithoutManualSource(), completeIndexes());
+    const expenseTable = TABLES.find((table) => table.id === "expenses")!;
+    const sourceColumn = expenseTable.columns.find((column) => column.key === "manualSourceJson")!;
+    const plan: SchemaPlan = {
+      databaseExists: true, createDatabase: false,
+      tables: [{ table: expenseTable, tableExists: true, columns: [sourceColumn], indexes: [] }],
+      existingCompleteTables: [], bucketExists: true, createBucket: false,
+      functionExists: true, createFunction: false,
+      metadataRowVersion: 9, createMetadataRow: true, provisioning: [], errors: [], drifts: [],
+      safeStringCapacityIncreases: [], safeEnumElementExpansions: [],
+      safeOptionalColumnAdditions: [{
+        tableId: "expenses", columnKey: "manualSourceJson", kind: "mediumtext", required: false,
+        fromSchemaVersion: 9, toSchemaVersion: 10,
+      }],
+    };
+    await applySchemaPlan(plan, clients, { dryRun: false, pollIntervalMs: 1, barrierTimeoutMs: 50 });
+    expect(clients.calls).toContain("col:mediumtext:expenses.manualSourceJson");
+    expect(clients.calls.at(-1)).toBe(`row:${SCHEMA_METADATA_ROW_ID}`);
+    expect(clients.calls.filter((call) => call.startsWith("col:")).map((call) => call.startsWith("col:mediumtext:"))).toEqual([true]);
   });
 
   it("keeps Schema V4 metadata when the Profile widening never becomes available", async () => {
@@ -255,6 +291,7 @@ describe("schema bootstrap applier", () => {
       metadataRowVersion: 4, createMetadataRow: true, provisioning: [], errors: [], drifts: [],
       safeStringCapacityIncreases: [{ tableId: "profiles", columnKey: "displayName", fromSize: 64, toSize: 16_383, required: true }],
       safeEnumElementExpansions: [],
+      safeOptionalColumnAdditions: [],
     };
     await expect(applySchemaPlan(plan, clients, { dryRun: false, pollIntervalMs: 1, barrierTimeoutMs: 5 })).rejects.toThrow(/profiles\.displayName/);
     expect(clients.calls).not.toContain(`row:${SCHEMA_METADATA_ROW_ID}`);

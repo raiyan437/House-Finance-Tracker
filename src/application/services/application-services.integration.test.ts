@@ -11,6 +11,7 @@ import { commandId, expenseId, receiptId, settlementId, userId } from "@/domain/
 import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
 import { allocatePercentageSplit } from "@/domain/splits/percentage-split";
 import { allocateEqualSplit } from "@/domain/splits/equal-split";
+import { allocateManualExpense } from "@/domain/expenses/manual-expense";
 import { toBalanceExpense, type Expense } from "@/domain/records/domain-records";
 import { IndexedDbAtomicApplicationPersistence } from "@/infrastructure/indexeddb/atomic-persistence";
 import { deleteLocalDatabase, openLocalDatabase } from "@/infrastructure/indexeddb/database";
@@ -79,6 +80,91 @@ describe("Phase 4 application services with IndexedDB", () => {
   afterEach(async () => {
     db.close();
     await deleteLocalDatabase(name);
+  });
+
+  it("stores one itemized Expense, validates its exact shares, and rejects changed idempotent intent", async () => {
+    const { raiyan, sarah, alex } = SEEDED_USER_IDS;
+    const manualSource = {
+      sharedParticipantIds: [sarah, raiyan],
+      items: [
+        { name: "Shared groceries", amount: positivePoisha(100_001), assigneeId: null },
+        { name: "Cream", amount: positivePoisha(30_000), assigneeId: sarah },
+        { name: "Chips", amount: positivePoisha(10_000), assigneeId: raiyan },
+      ],
+    };
+    const result = allocateManualExpense(manualSource);
+    const command = {
+      householdId: SEEDED_HOUSEHOLD_ID,
+      commandId: commandId("manual-groceries"),
+      name: "Groceries",
+      expenseDate: expenseDate("2026-08-13"),
+      splitMethod: "amount" as const,
+      payment: { method: "cash" as const },
+      manualSource,
+      amount: result.amount,
+      allocations: result.allocations,
+    };
+    expect(result.allocations).toEqual([
+      { participantId: raiyan, share: 60_001 },
+      { participantId: sarah, share: 80_000 },
+    ]);
+    await expect(application.expenses.createExpense({ ...command, amount: positivePoisha(1) })).rejects.toMatchObject({ code: "ALLOCATION_TOTAL_MISMATCH" });
+    const invalidSource = { ...manualSource, sharedParticipantIds: [raiyan, alex] };
+    const ineligible = allocateManualExpense(invalidSource);
+    await expect(application.expenses.createExpense({
+      ...command, manualSource: invalidSource, amount: ineligible.amount, allocations: ineligible.allocations,
+    })).rejects.toMatchObject({ code: "INVALID_EXPENSE" });
+
+    const first = await application.expenses.createExpense(command);
+    expect(first.expense.payerId).toBe(raiyan);
+    expect((await application.expenses.createExpense(command)).expense.expenseId).toBe(first.expense.expenseId);
+    const renamedSource = {
+      ...manualSource,
+      items: manualSource.items.map((item, index) => index === 0 ? { ...item, name: "Same price, different item" } : item),
+    };
+    await expect(application.expenses.createExpense({ ...command, manualSource: renamedSource })).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+    expect(await db.count("expenses")).toBe(3);
+    const stored = (await repositories.expenses.getById(first.expense.expenseId))!;
+    expect(stored.manualSource).toEqual(manualSource);
+    const balance = calculateHouseholdBalances(
+      SEEDED_HOUSEHOLD_ID, deterministicSeedData().memberships, [toBalanceExpense(stored)], [],
+    );
+    expect(balance.balances).toEqual(expect.arrayContaining([
+      expect.objectContaining({ memberId: raiyan, balance: 80_000 }),
+      expect.objectContaining({ memberId: sarah, balance: -80_000 }),
+    ]));
+    const dashboard = await application.analytics.getDashboard(SEEDED_HOUSEHOLD_ID, calendarMonth("2026-08"));
+    expect(dashboard.spent).toBe(45_000 + result.amount);
+  });
+
+  it.each([
+    { creator: "sarah", assignee: "sarah", expected: [0, 0] },
+    { creator: "raiyan", assignee: "sarah", expected: [300, -300] },
+  ] as const)("accounts once when $creator pays for a $assignee-only item", async ({ creator, assignee, expected }) => {
+    await session.switchIdentity(SEEDED_USER_IDS[creator]);
+    const manualSource = {
+      sharedParticipantIds: [],
+      items: [{ name: "Personal purchase", amount: positivePoisha(300), assigneeId: SEEDED_USER_IDS[assignee] }],
+    };
+    const split = allocateManualExpense(manualSource);
+    const view = await application.expenses.createExpense({
+      householdId: SEEDED_HOUSEHOLD_ID,
+      name: "Personal purchase",
+      expenseDate: expenseDate("2026-08-13"),
+      splitMethod: "amount",
+      payment: { method: "cash" },
+      manualSource,
+      amount: split.amount,
+      allocations: split.allocations,
+    });
+    expect(view.expense.payerId).toBe(SEEDED_USER_IDS[creator]);
+    expect(view.expense.allocations).toEqual([{ participantId: SEEDED_USER_IDS[assignee], share: 300 }]);
+    const { balances } = calculateHouseholdBalances(
+      SEEDED_HOUSEHOLD_ID, deterministicSeedData().memberships,
+      [{ ...view.expense, deleted: false }], [],
+    );
+    expect(balances.find(({ memberId }) => memberId === SEEDED_USER_IDS.raiyan)?.balance).toBe(expected[0]);
+    expect(balances.find(({ memberId }) => memberId === SEEDED_USER_IDS.sarah)?.balance).toBe(expected[1]);
   });
 
   it("returns private card history only to its owner", async () => {

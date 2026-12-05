@@ -28,6 +28,7 @@ export interface ExpenseListRow {
   readonly payer: ExpenseListPayer;
   readonly paymentMethod: "cash" | "card";
   readonly splitMethod: SplitMethod;
+  readonly manual?: boolean;
   readonly participantCount: number;
 }
 

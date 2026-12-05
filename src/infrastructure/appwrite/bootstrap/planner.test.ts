@@ -6,7 +6,9 @@ import {
   EXPENSE_NAME_STORAGE_CAPACITY,
   HOUSEHOLD_NAME_STORAGE_CAPACITY,
   MAINTENANCE_FUNCTION,
+  MANUAL_SOURCE_JSON_MAX_CHARACTERS,
   PROFILE_DISPLAY_NAME_STORAGE_CAPACITY,
+  SAFE_OPTIONAL_COLUMN_ADDITIONS,
   SCHEMA_VERSION,
   TABLES,
 } from "../schema/definitions";
@@ -160,6 +162,46 @@ describe("schema bootstrap planner", () => {
     const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 8 }));
     expect(plan.safeEnumElementExpansions).toEqual([]);
     expect(plan.drifts.join(" ")).toMatch(/expenses\.iconCategory.*elements do not exactly match.*refused/);
+  });
+
+  it("plans only the approved Schema V10 optional Manual Expense source column from Schema V9", async () => {
+    const tables = Object.fromEntries(TABLES.map((table) => [table.id, {}]));
+    const expense = TABLES.find((table) => table.id === "expenses")!;
+    tables.expenses = { columns: expense.columns.map((column) => column.key).filter((key) => key !== "manualSourceJson") };
+    const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 9 }));
+    expect(plan.safeOptionalColumnAdditions).toEqual(SAFE_OPTIONAL_COLUMN_ADDITIONS);
+    expect(plan.tables).toEqual([{
+      table: expense,
+      tableExists: true,
+      columns: [{ key: "manualSourceJson", kind: "mediumtext", required: false }],
+      indexes: [],
+    }]);
+    expect(plan.drifts).toEqual([]);
+    expect(plan.metadataRowVersion).toBe(9);
+    expect(plan.createMetadataRow).toBe(true);
+    expect(MANUAL_SOURCE_JSON_MAX_CHARACTERS).toBe(4_194_303);
+  });
+
+  it("refuses unrelated V10 column gaps and unrecognized Expense columns", async () => {
+    const tables = Object.fromEntries(TABLES.map((table) => [table.id, {}]));
+    const expense = TABLES.find((table) => table.id === "expenses")!;
+    tables.expenses = {
+      columns: expense.columns.map((column) => column.key).filter((key) => key !== "manualSourceJson" && key !== "revision"),
+      extraColumns: ["unrecognizedSource"],
+    };
+    const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 9 }));
+    expect(plan.safeOptionalColumnAdditions).toEqual(SAFE_OPTIONAL_COLUMN_ADDITIONS);
+    expect(plan.drifts.join(" ")).toMatch(/expenses\.revision is missing without an approved additive migration/);
+    expect(plan.drifts.join(" ")).toMatch(/unmanaged columns: unrecognizedSource/);
+  });
+
+  it("refuses to recreate the approved source field after Schema V10 is recorded", async () => {
+    const tables = Object.fromEntries(TABLES.map((table) => [table.id, {}]));
+    const expense = TABLES.find((table) => table.id === "expenses")!;
+    tables.expenses = { columns: expense.columns.map((column) => column.key).filter((key) => key !== "manualSourceJson") };
+    const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 10 }));
+    expect(plan.safeOptionalColumnAdditions).toEqual([]);
+    expect(plan.drifts.join(" ")).toMatch(/manualSourceJson is missing without an approved additive migration from Schema V10/);
   });
 
   it("plans exactly the additive Profile avatar fields and metadata bump from clean Schema V5", async () => {

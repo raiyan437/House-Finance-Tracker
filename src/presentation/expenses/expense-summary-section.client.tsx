@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { formatBdt } from "@/presentation/finance/format-bdt";
 import { Surface } from "@/presentation/components/surface";
 import { CapabilityNotice } from "@/presentation/runtime/capability-gate.client";
+import { ManualExpenseBreakdown } from "./manual-expense-breakdown";
 import type { RefObject } from "react";
 
 interface ExpenseSummarySectionProps {
@@ -18,6 +19,10 @@ interface ExpenseSummarySectionProps {
   readonly draft: ExpenseFormDraft;
   readonly financialLocked: boolean;
   readonly allocationStatus: string;
+  readonly manualMembers: readonly { userId: string; label: string }[];
+  readonly payerId?: string;
+  readonly currentUserId?: string;
+  readonly payerName: string;
   readonly submitError: string | undefined;
   readonly submitErrorRef: RefObject<HTMLDivElement | null>;
   readonly original: ExpenseView | undefined;
@@ -31,6 +36,10 @@ export function ExpenseSummarySection({
   draft,
   financialLocked,
   allocationStatus,
+  manualMembers,
+  payerId,
+  currentUserId,
+  payerName,
   submitError,
   submitErrorRef,
   original,
@@ -38,6 +47,8 @@ export function ExpenseSummarySection({
   saveDisabled,
   mode,
 }: ExpenseSummarySectionProps) {
+  const manual = preview.manual;
+  const nameFor = (id: string) => manualMembers.find((member) => member.userId === id)?.label ?? "Household member";
   return (
     <aside
       aria-label="Expense summary and actions"
@@ -52,6 +63,19 @@ export function ExpenseSummarySection({
               {preview.amount ? formatBdt(preview.amount) : "—"}
             </dd>
           </div>
+          {draft.manual ? (
+            <>
+              <div className="flex justify-between gap-4">
+                <dt className="text-text-secondary">Shared items</dt>
+                <dd className="tabular-nums">{manual ? formatBdt(manual.shared) : "—"}</dd>
+              </div>
+              <div className="flex justify-between gap-4">
+                <dt className="text-text-secondary">Personal items</dt>
+                <dd className="tabular-nums">{manual ? formatBdt(manual.personal) : "—"}</dd>
+              </div>
+            </>
+          ) : (
+          <>
           <div className="flex justify-between gap-4">
             <dt className="text-text-secondary">Allocated</dt>
             <dd className="tabular-nums">
@@ -72,7 +96,9 @@ export function ExpenseSummarySection({
             <dt className="text-text-secondary">Payment Method</dt>
             <dd className="capitalize">{draft.paymentMethod}</dd>
           </div>
-          <div className="border-t pt-3">
+          </>
+          )}
+          <div className={draft.manual ? undefined : "border-t pt-3"}>
             <dt className="text-text-secondary">Allocation Status</dt>
             <dd
               className={
@@ -83,10 +109,28 @@ export function ExpenseSummarySection({
             >
               {financialLocked
                 ? "Financial history preserved"
-                : allocationStatus}
+                : draft.manual
+                  ? manual ? "Items fully allocated" : "Complete the item split"
+                  : allocationStatus}
             </dd>
           </div>
         </dl>
+        {manual ? (
+          <div className="mt-3 space-y-3">
+            <h3 className="text-sm font-semibold">Split preview</h3>
+            <ManualExpenseBreakdown split={manual} memberName={nameFor} />
+            <div className="space-y-2 rounded-lg bg-brand-soft p-3 text-sm">
+              <p>{payerName} paid {formatBdt(manual.amount)}</p>
+              {manual.members.filter(({ participantId, total }) => participantId !== payerId && total > 0)
+                .map(({ participantId, total }) => {
+                  const debtor = participantId === currentUserId ? "You owe" : `${nameFor(participantId)} owes`;
+                  return (
+                    <p key={participantId}>{debtor} {payerId === currentUserId ? "you" : payerName} {formatBdt(total)} for this expense.</p>
+                  );
+                })}
+            </div>
+          </div>
+        ) : null}
         {submitError ? (
           <div
             className="mt-5 rounded-lg bg-danger-soft p-3 text-sm text-danger"

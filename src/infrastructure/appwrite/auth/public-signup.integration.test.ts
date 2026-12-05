@@ -36,7 +36,7 @@ it("connects public signup, verification, and login through the actual routes ev
   vi.stubEnv("HFT_APPWRITE_RUNTIME_API_KEY", "fixture-runtime-key");
   vi.stubEnv("HFT_AUTH_HMAC_SECRET", "fixture-hmac-key");
   vi.stubEnv("HFT_APP_ORIGIN", origin);
-  const user = { $id: "public-user", email: "outside@demo.test", status: true, emailVerification: false };
+  const user = { $id: "hft_signup_public-user", email: "outside@demo.test", name: "New Person", status: true, emailVerification: false };
   const secret = "test-provider-session";
   const token = "test-verification-token";
   const storedRows = new Map<string, Record<string, unknown>>();
@@ -91,9 +91,9 @@ it("connects public signup, verification, and login through the actual routes ev
   } as unknown as clients.AppwriteAuthClients);
 
   const credentials = { email: user.email, password: "test-password" };
-  const result = await signup(post("/api/auth/signup", { ...credentials, confirmPassword: credentials.password }));
+  const result = await signup(post("/api/auth/signup", { ...credentials, displayName: user.name, confirmPassword: credentials.password }));
   expect(result.status).toBe(201);
-  expect(create).toHaveBeenCalledWith(expect.objectContaining(credentials));
+  expect(create).toHaveBeenCalledWith(expect.objectContaining({ ...credentials, name: user.name }));
   expect(createVerification).toHaveBeenCalledWith({ url: `${origin}/verify-email` });
   const cookie = result.headers.get("set-cookie") ?? "";
   expect(cookie).toMatch(/^hft_session=test-provider-session; .*HttpOnly; SameSite=Lax; Secure$/);
@@ -111,7 +111,7 @@ it("connects public signup, verification, and login through the actual routes ev
   const data = await bootstrap(new NextRequest(`${origin}/api/app/bootstrap`));
   expect(data.status).toBe(200);
   await expect(data.json()).resolves.toMatchObject({
-    data: { session: { userId: user.$id, displayName: "Member" }, household: { status: "no-household" } },
+    data: { session: { userId: user.$id, displayName: user.name }, household: { status: "no-household" } },
   });
   const profile = storedRows.get(user.$id);
   expect(profile).toBeDefined();
@@ -128,7 +128,7 @@ it("connects public signup, verification, and login through the actual routes ev
   const memberRequest = (id: string) => householdMembers(new NextRequest(`${origin}/api/app/household-members?householdId=${id}`));
   const own = await memberRequest("own-household");
   expect(own.status).toBe(200);
-  await expect(own.json()).resolves.toEqual({ data: [{ userId: user.$id, displayName: "Member", status: "active", role: "leader" }] });
+  await expect(own.json()).resolves.toEqual({ data: [{ userId: user.$id, displayName: user.name, status: "active", role: "leader" }] });
   const other = await memberRequest("other-household");
   expect(other.status).toBe(404);
   await expect(other.json()).resolves.toEqual({ code: "NOT_FOUND", error: "Not found." });

@@ -4,6 +4,7 @@ import {
   DATABASE_ID,
   MAINTENANCE_FUNCTION,
   SAFE_ENUM_ELEMENT_EXPANSIONS,
+  SAFE_OPTIONAL_COLUMN_ADDITIONS,
   SAFE_STRING_CAPACITY_INCREASES,
   SCHEMA_METADATA_ROW_ID,
   SCHEMA_VERSION,
@@ -115,6 +116,15 @@ export interface SafeEnumElementExpansion {
   readonly required: boolean;
 }
 
+export interface SafeOptionalColumnAddition {
+  readonly tableId: string;
+  readonly columnKey: string;
+  readonly kind: ColumnDefinition["kind"];
+  readonly required: false;
+  readonly fromSchemaVersion: number;
+  readonly toSchemaVersion: number;
+}
+
 const PROVISIONING_STATUSES = ["processing"];
 const FATAL_PROVISIONING_STATUSES = ["failed", "stuck", "deleting"];
 
@@ -171,6 +181,7 @@ export interface SchemaPlan {
   readonly drifts: readonly string[];
   readonly safeStringCapacityIncreases: readonly SafeStringCapacityIncrease[];
   readonly safeEnumElementExpansions: readonly SafeEnumElementExpansion[];
+  readonly safeOptionalColumnAdditions: readonly SafeOptionalColumnAddition[];
 }
 
 export async function planSchemaApplication(reader: AppwriteSchemaReader): Promise<SchemaPlan> {
@@ -179,9 +190,12 @@ export async function planSchemaApplication(reader: AppwriteSchemaReader): Promi
   const provisioning: string[] = [];
   const safeStringCapacityIncreases: SafeStringCapacityIncrease[] = [];
   const safeEnumElementExpansions: SafeEnumElementExpansion[] = [];
+  const safeOptionalColumnAdditions: SafeOptionalColumnAddition[] = [];
   const database = await reader.getDatabase(DATABASE_ID);
   if (database && database.id !== DATABASE_ID) drifts.push(`Database identifier mismatch: ${database.id}.`);
   const existingTables = new Set((await reader.listTables(DATABASE_ID)).map((table) => table.id));
+  const metadataRow = existingTables.has("schema_metadata") ? await reader.getSchemaVersionRow() : undefined;
+  const metadataRowVersion = metadataRow?.version;
   const plannedTables: PlannedTable[] = [];
   const complete: string[] = [];
   for (const definition of TABLES) {
@@ -194,6 +208,18 @@ export async function planSchemaApplication(reader: AppwriteSchemaReader): Promi
       reader.listIndexes(DATABASE_ID, definition.id),
     ]);
     const missingColumns = definition.columns.filter((column) => !existingColumns.some((existing) => existing.key === column.key));
+    for (const column of missingColumns) {
+      const addition = SAFE_OPTIONAL_COLUMN_ADDITIONS.find((candidate) =>
+        candidate.tableId === definition.id && candidate.columnKey === column.key &&
+        candidate.kind === column.kind && candidate.required === column.required &&
+        candidate.toSchemaVersion === SCHEMA_VERSION,
+      );
+      if (addition && metadataRowVersion === addition.fromSchemaVersion) {
+        safeOptionalColumnAdditions.push(addition);
+      } else if (column.key === "manualSourceJson" || (metadataRowVersion !== undefined && metadataRowVersion >= 9)) {
+        drifts.push(`Column ${definition.id}.${column.key} is missing without an approved additive migration from Schema V${metadataRowVersion ?? "unknown"}.`);
+      }
+    }
     const missingIndexes = definition.indexes.filter((index) => !existingIndexes.some((existing) => existing.key === index.key));
     const unexpectedColumns = existingColumns.filter(
       (existing) => existing.key !== "$id" && !definition.columns.some((column) => column.key === existing.key),
@@ -210,7 +236,7 @@ export async function planSchemaApplication(reader: AppwriteSchemaReader): Promi
         SAFE_ENUM_ELEMENT_EXPANSIONS.some((migration) =>
           migration.tableId === definition.id &&
           migration.columnKey === column.key &&
-          migration.schemaVersion === SCHEMA_VERSION &&
+          migration.schemaVersion <= SCHEMA_VERSION &&
           enumElementsMatch(existing.elements, migration.fromElements) &&
           enumElementsMatch(column.elements, migration.toElements),
         ) &&
@@ -275,13 +301,13 @@ export async function planSchemaApplication(reader: AppwriteSchemaReader): Promi
       unexpectedColumns.length === 0 &&
       !safeStringCapacityIncreases.some((operation) => operation.tableId === definition.id) &&
       !safeEnumElementExpansions.some((operation) => operation.tableId === definition.id) &&
+      !safeOptionalColumnAdditions.some((operation) => operation.tableId === definition.id) &&
       !drifts.some((entry) => entry.startsWith(`Column ${definition.id}.`) || entry.startsWith(`Table ${definition.id} `)) &&
       !provisioning.some((resource) => resource.startsWith(`${definition.id}.`)) &&
       !errors.some((entry) => entry.startsWith(`Column ${definition.id}.`) || entry.startsWith(`Index ${definition.id}.`));
     if (fullyCorrect) complete.push(definition.id);
   }
   const [bucket, maintenance] = await Promise.all([reader.getBucket(BUCKET.id), reader.getFunction(MAINTENANCE_FUNCTION.id)]);
-  const metadataRow = existingTables.has("schema_metadata") ? await reader.getSchemaVersionRow() : undefined;
   return {
     createBucket: !bucket,
     createDatabase: !database,
@@ -294,9 +320,10 @@ export async function planSchemaApplication(reader: AppwriteSchemaReader): Promi
     existingCompleteTables: complete,
     functionExists: Boolean(maintenance),
     bucketExists: Boolean(bucket),
-    metadataRowVersion: metadataRow?.version,
+    metadataRowVersion,
     safeStringCapacityIncreases,
     safeEnumElementExpansions,
+    safeOptionalColumnAdditions,
     tables: plannedTables,
   };
 }

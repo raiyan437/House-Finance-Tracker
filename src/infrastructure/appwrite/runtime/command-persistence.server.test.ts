@@ -3,6 +3,7 @@ import type { TablesDB } from "node-appwrite";
 import { AppwriteCommandPersistence } from "./command-persistence.server";
 import { runWithCommandEnvelope } from "./command-envelope.server";
 import { createInMemoryTablesDB, InMemoryTablesReader } from "../reads/in-memory-tables-reader.helper";
+import { mapExpense } from "../reads/mappers.server";
 import { guardRowId, membershipRowId } from "../ids";
 import { canonicalIntentDigest, type IdempotencyDescriptor } from "@/application/idempotency/command-idempotency";
 import { auditEventId, cardId, commandId, expenseCommentId, expenseId, householdId, joinRequestId, notificationId, settlementId, userId } from "@/domain/shared/identifiers";
@@ -14,6 +15,9 @@ import { allocateEqualSplit } from "@/domain/splits/equal-split";
 import { allocatePercentageSplit } from "@/domain/splits/percentage-split";
 import { basisPoints } from "@/domain/money/basis-points";
 import { expenseRelevantIntentDigest } from "@/application/expenses/backdated-expense-confirmation";
+import { allocateManualExpense } from "@/domain/expenses/manual-expense";
+import { MANUAL_SOURCE_JSON_MAX_CHARACTERS } from "../schema/definitions";
+import { serializeManualExpenseSource } from "./command-context.server";
 import type { SettlementRecord } from "@/domain/settlements/settlement-types";
 
 const T0 = isoInstant("2026-08-26T08:00:00.000Z");
@@ -727,6 +731,85 @@ describe("trusted Appwrite command kernel", () => {
       commandType: "create-expense",
       commandId: commandId(`k_${id}`),
       intentDigest: canonicalIntentDigest(intent),
+    });
+
+    it("saves and reloads the Manual Expense source with its single parent allocation", async () => {
+      const source = {
+        sharedParticipantIds: [LEADER, SARAH],
+        items: [
+          { name: "Spinach", amount: positivePoisha(101), assigneeId: null },
+          { name: "Chips", amount: positivePoisha(100), assigneeId: LEADER },
+          { name: "Cream", amount: positivePoisha(200), assigneeId: SARAH },
+        ],
+      };
+      const split = allocateManualExpense(source);
+      const expense: Expense = {
+        ...expenseRecord("e_manual"), name: "Groceries", amount: split.amount, splitMethod: "amount",
+        manualSource: source, allocations: split.allocations,
+      };
+      const idempotency = expenseDescriptor("e_manual", { expenseId: "e_manual", source });
+      const relevantIntentDigest = expenseRelevantIntentDigest({
+        amount: expense.amount, expenseDate: expense.expenseDate, splitMethod: expense.splitMethod,
+        manualSource: source, allocations: expense.allocations, paymentMethod: "cash",
+      });
+
+      await persistence.createExpense({
+        expense, actorId: LEADER, commandId: idempotency.commandId, relevantIntentDigest,
+        receipts: [], auditEvent: expenseAudit("e_manual"), idempotency,
+      });
+
+      const saved = await reader.getRow("expenses", "e_manual");
+      expect(JSON.parse(String(saved?.manualSourceJson))).toEqual({
+        sharedParticipantIds: [String(LEADER), String(SARAH)],
+        items: [
+          { name: "Spinach", amount: 101, assigneeId: null },
+          { name: "Chips", amount: 100, assigneeId: String(LEADER) },
+          { name: "Cream", amount: 200, assigneeId: String(SARAH) },
+        ],
+      });
+      expect(mapExpense(saved).manualSource).toEqual(source);
+      expect(mapExpense(saved).allocations).toEqual(split.allocations);
+      expect(reader.table("expenses")).toHaveLength(1);
+
+      const revisedSource = {
+        sharedParticipantIds: [SARAH],
+        items: [
+          { name: "Spinach", amount: positivePoisha(101), assigneeId: null },
+          { name: "Cream", amount: positivePoisha(200), assigneeId: SARAH },
+        ],
+      };
+      const revisedSplit = allocateManualExpense(revisedSource);
+      const editedAt = isoInstant("2026-08-26T09:30:00.000Z");
+      const revised: Expense = {
+        ...expense, manualSource: revisedSource, amount: revisedSplit.amount,
+        allocations: revisedSplit.allocations, revision: 2, updatedAt: editedAt,
+      };
+      const editIntentDigest = expenseRelevantIntentDigest({
+        amount: revised.amount, expenseDate: revised.expenseDate, splitMethod: revised.splitMethod,
+        manualSource: revisedSource, allocations: revised.allocations, paymentMethod: "cash",
+      });
+      await runWithCommandEnvelope(
+        { commandType: "edit-expense", commandId: "k_edit_manual", intentSeed: { expenseId: "e_manual", source: revisedSource } },
+        () => persistence.editExpense({
+          expectedExpenseId: expense.expenseId, actorId: LEADER, commandId: commandId("k_edit_manual"),
+          expense: revised, expectedRevision: 1, relevantIntentDigest: editIntentDigest,
+          backdatedConfirmationApplicable: false,
+          auditEvents: [expenseAudit("e_manual", "edited", editedAt)],
+        }),
+      );
+      const reloaded = mapExpense((await reader.getRow("expenses", "e_manual"))!);
+      expect(reloaded.manualSource).toEqual(revisedSource);
+      expect(reloaded.amount).toBe(301);
+      expect(reloaded.allocations).toEqual([{ participantId: SARAH, share: 301 }]);
+      expect(reader.table("expenses")).toHaveLength(1);
+    });
+
+    it("refuses item-source JSON beyond the Appwrite mediumtext limit", () => {
+      const source = {
+        sharedParticipantIds: [],
+        items: [{ name: "x".repeat(MANUAL_SOURCE_JSON_MAX_CHARACTERS), amount: positivePoisha(1), assigneeId: LEADER }],
+      };
+      expect(() => serializeManualExpenseSource(source)).toThrow(/too large to save/i);
     });
 
     it("stores a ten-member percentage split within the existing columns with exact poisha", async () => {

@@ -109,6 +109,11 @@ export interface ExpenseRecordV2 {
   deletedByUserId?: string;
 }
 
+export interface ManualExpenseRecord {
+  sharedParticipantIds: readonly string[];
+  items: readonly { name: string; amount: number; assigneeId: string | null }[];
+}
+
 export interface ExpenseRecordV3 {
   recordVersion: 3;
   id: string;
@@ -123,6 +128,7 @@ export interface ExpenseRecordV3 {
   percentageEntries?: readonly { participantId: string; basisPoints: number }[];
   allocations: readonly { participantId: string; sharePoisha: number }[];
   paymentMethod: "cash" | "card";
+  manualSource?: ManualExpenseRecord;
   revision: number;
   createdAt: string;
   updatedAt: string;

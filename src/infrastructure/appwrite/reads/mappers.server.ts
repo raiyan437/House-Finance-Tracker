@@ -3,6 +3,8 @@ import { z } from "zod";
 import { ApplicationError } from "@/application/errors/application-error";
 import { expenseDate } from "@/domain/dates/expense-date";
 import { EXPENSE_ICON_CATEGORIES, expenseIconCategory } from "@/domain/expenses/expense-icon-category";
+import { assertManualExpenseAllocation, type ManualExpenseSource } from "@/domain/expenses/manual-expense";
+import { MANUAL_SOURCE_JSON_MAX_CHARACTERS } from "../schema/definitions";
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
 import { basisPoints } from "@/domain/money/basis-points";
 import { poisha, positivePoisha } from "@/domain/money/poisha";
@@ -121,16 +123,32 @@ export function mapJoinRequest(raw: unknown): JoinRequest {
 
 const allocation = z.object({ participantId: trimmed, sharePoisha: z.union([z.number(), z.string(), z.bigint()]) }).strict();
 const percentage = z.object({ participantId: trimmed, basisPoints: z.number().int().min(0).max(10_000) }).strict();
+const manualSource = z.object({
+  sharedParticipantIds: z.array(trimmed),
+  items: z.array(z.object({ name: z.string(), amount: z.union([z.number(), z.string(), z.bigint()]), assigneeId: z.string().nullable() }).strict()),
+}).strict();
 
 export function mapExpense(raw: unknown): Expense {
   return malformed("expenses", () => {
-    const value = z.object({ householdId: trimmed, expenseDate: z.string(), amountPoisha: z.unknown(), payerId: trimmed, splitMethod: z.enum(["equal", "amount", "percentage"]), name: trimmed, iconCategory: z.enum(EXPENSE_ICON_CATEGORIES).optional().nullable(), paymentMethod: z.enum(["cash", "card"]), paymentRefJson: z.string(), allocationsJson: z.string(), percentageEntriesJson: z.string().optional().nullable(), revision: z.unknown(), createdBy: trimmed, createdAt: z.string(), updatedAt: z.string(), deletedAt: optionalInstant, deletedByUserId: z.string().optional().nullable() }).passthrough().parse(raw);
+    const value = z.object({ householdId: trimmed, expenseDate: z.string(), amountPoisha: z.unknown(), payerId: trimmed, splitMethod: z.enum(["equal", "amount", "percentage"]), name: trimmed, iconCategory: z.enum(EXPENSE_ICON_CATEGORIES).optional().nullable(), paymentMethod: z.enum(["cash", "card"]), paymentRefJson: z.string(), allocationsJson: z.string(), percentageEntriesJson: z.string().optional().nullable(), manualSourceJson: z.string().max(MANUAL_SOURCE_JSON_MAX_CHARACTERS).optional().nullable(), revision: z.unknown(), createdBy: trimmed, createdAt: z.string(), updatedAt: z.string(), deletedAt: optionalInstant, deletedByUserId: z.string().optional().nullable() }).passthrough().parse(raw);
     if (Boolean(value.deletedAt) !== Boolean(value.deletedByUserId)) throw new Error("Expense deletion metadata must be complete.");
     const id = expenseId(rowId(raw));
     json(value.paymentRefJson, z.record(z.string(), z.unknown()));
     const allocations = json(value.allocationsJson, z.array(allocation)).map((item) => Object.freeze({ participantId: userId(item.participantId), share: poisha(safeInteger(item.sharePoisha)) }));
     const percentages = value.percentageEntriesJson ? json(value.percentageEntriesJson, z.array(percentage)).map((item) => Object.freeze({ participantId: userId(item.participantId), basisPoints: basisPoints(item.basisPoints) })) : undefined;
-    const result: Expense = { expenseId: id, householdId: householdId(value.householdId), creatorId: userId(value.createdBy), payerId: userId(value.payerId), name: value.name, iconCategory: expenseIconCategory(value.iconCategory ?? undefined), amount: positivePoisha(safeInteger(value.amountPoisha)), expenseDate: expenseDate(value.expenseDate), splitMethod: value.splitMethod, ...(percentages ? { percentageEntries: percentages } : {}), allocations, payment: value.paymentMethod === "cash" ? { method: "cash" } : { method: "card", cardReference: `private:${id}` }, revision: safeInteger(value.revision), createdAt: providerInstant(value.createdAt), updatedAt: providerInstant(value.updatedAt), ...(value.deletedAt && value.deletedByUserId ? { deletedAt: providerInstant(value.deletedAt), deletedByUserId: userId(value.deletedByUserId) } : {}) };
+    const parsedSource = value.manualSourceJson === undefined || value.manualSourceJson === null
+      ? undefined
+      : json(value.manualSourceJson, manualSource);
+    const manualExpenseSource: ManualExpenseSource | undefined = parsedSource ? {
+      sharedParticipantIds: parsedSource.sharedParticipantIds.map(userId),
+      items: parsedSource.items.map((item) => ({
+        name: item.name,
+        amount: positivePoisha(safeInteger(item.amount)),
+        assigneeId: item.assigneeId === null ? null : userId(item.assigneeId),
+      })),
+    } : undefined;
+    const result: Expense = { expenseId: id, householdId: householdId(value.householdId), creatorId: userId(value.createdBy), payerId: userId(value.payerId), name: value.name, iconCategory: expenseIconCategory(value.iconCategory ?? undefined), amount: positivePoisha(safeInteger(value.amountPoisha)), expenseDate: expenseDate(value.expenseDate), splitMethod: value.splitMethod, ...(percentages ? { percentageEntries: percentages } : {}), ...(manualExpenseSource ? { manualSource: manualExpenseSource } : {}), allocations, payment: value.paymentMethod === "cash" ? { method: "cash" } : { method: "card", cardReference: `private:${id}` }, revision: safeInteger(value.revision), createdAt: providerInstant(value.createdAt), updatedAt: providerInstant(value.updatedAt), ...(value.deletedAt && value.deletedByUserId ? { deletedAt: providerInstant(value.deletedAt), deletedByUserId: userId(value.deletedByUserId) } : {}) };
+    if (manualExpenseSource) assertManualExpenseAllocation(manualExpenseSource, result.splitMethod, result.amount, result.allocations);
     assertExpense(result); return Object.freeze(result);
   }) as Expense;
 }

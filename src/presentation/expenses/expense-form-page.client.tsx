@@ -68,6 +68,7 @@ import {
   editFormValues,
 } from "./expense-form-model";
 import { ExpenseDetailsSection } from "./expense-details-section.client";
+import { ManualExpenseItems } from "./manual-expense-items.client";
 import { ExpenseSplitSection } from "./expense-split-section.client";
 import { ExpenseReceiptsSection } from "./expense-receipts-section.client";
 import { ExpenseSummarySection } from "./expense-summary-section.client";
@@ -156,13 +157,13 @@ export function ExpenseFormPageClient({
     setUploaderAvailableReceiptBytes(nextUploaderAvailableReceiptBytes);
 
     if (mode === "create") {
+      const participantIds = nextMembers.filter((member) => member.status === "active").map((member) => member.userId);
       form.reset(
         {
           ...emptyValues,
           expenseDateText: nextBusinessDate,
-          participantIds: nextMembers
-            .filter((member) => member.status === "active")
-            .map((member) => member.userId),
+          participantIds,
+          manual: { enabled: false, sharedParticipantIds: participantIds, items: [] },
         },
         { keepDirtyValues: true },
       );
@@ -275,6 +276,16 @@ export function ExpenseFormPageClient({
   const draft: ExpenseFormDraft = useMemo(
     () => ({
       name: values.name ?? "",
+      ...(values.manual?.enabled ? {
+        manual: {
+          sharedParticipantIds: values.manual.sharedParticipantIds ?? [],
+          items: (values.manual.items ?? []).map((item) => ({
+            name: item.name ?? "",
+            amountText: item.amountText ?? "",
+            assigneeId: item.assigneeId === undefined ? "" : item.assigneeId,
+          })),
+        },
+      } : {}),
       iconCategory: values.iconCategory ?? "others",
       amountText: values.amountText ?? "",
       expenseDateText: values.expenseDateText ?? "",
@@ -293,9 +304,21 @@ export function ExpenseFormPageClient({
   );
   const currentUserId =
     runtime.status === "ready" ? runtime.session.userId : undefined;
+  const financialLocked = original?.financialEditability.state === "locked";
+  const manualMembers = useMemo(() => {
+    const historicalIds = new Set(original?.expense.allocations.map(({ participantId }) => participantId));
+    return members
+      .filter((member) => member.status === "active" || (financialLocked && historicalIds.has(member.userId)))
+      .map(({ userId, displayName }) => ({
+        userId,
+        displayName,
+        label: userId === currentUserId ? "You" : displayName,
+      }));
+  }, [currentUserId, financialLocked, members, original]);
+  const manualMemberIds = useMemo(() => manualMembers.map(({ userId }) => userId), [manualMembers]);
   const preview = useMemo(
-    () => previewExpenseDraft(draft, currentUserId),
-    [currentUserId, draft],
+    () => previewExpenseDraft(draft, currentUserId, manualMemberIds),
+    [currentUserId, draft, manualMemberIds],
   );
   const memberById = useMemo(
     () =>
@@ -304,10 +327,10 @@ export function ExpenseFormPageClient({
       ),
     [members],
   );
-  const financialLocked = original?.financialEditability.state === "locked";
   const expenseMutationsEnabled = useCapability("expenseMutations");
   const receiptMutationsEnabled = useCapability("receiptMutations");
-  const saveDisabled = !expenseMutationsEnabled;
+  const manualExpenseEnabled = useCapability("manualExpenseMutations");
+  const saveDisabled = !expenseMutationsEnabled || (Boolean(draft.manual) && !manualExpenseEnabled);
   const ownerEditing = original?.expense.creatorId === currentUserId;
   const payerName = original
     ? original.expense.creatorId === currentUserId
@@ -395,6 +418,18 @@ export function ExpenseFormPageClient({
           ?.focus();
         return;
       }
+      if (draft.manual) {
+        const itemIssue = Object.keys(preview.issues).find((key) => key.startsWith("item-"));
+        const match = itemIssue?.match(/^item-(name|amount|assignee):(\d+)$/);
+        if (match) {
+          const [, field, index] = match;
+          if (field === "assignee") document.getElementById(`expense-item-assignee-${index}`)?.focus();
+          else form.setFocus(`manual.items.${Number(index)}.${field === "name" ? "name" : "amountText"}`);
+        } else if (preview.issues.split) {
+          document.getElementById("expense-add-item")?.focus();
+        }
+        return;
+      }
       const splitEntry = draft.participantIds.find(
         (id) => preview.issues[`${draft.splitMethod}:${id}`],
       );
@@ -478,7 +513,7 @@ export function ExpenseFormPageClient({
   }
 
   async function doSaveExpense(confirmationToken?: string) {
-    if (runtime.status !== "ready" || !household) return;
+    if (runtime.status !== "ready" || !household || saveDisabled) return;
     setAttemptedSubmit(true);
     setSubmitError(undefined);
     setReceiptError(undefined);
@@ -496,9 +531,10 @@ export function ExpenseFormPageClient({
               expenseDate: original.expense.expenseDate,
               splitMethod: original.expense.splitMethod,
               percentageEntries: original.expense.percentageEntries,
+              manualSource: original.expense.manualSource,
               allocations: original.expense.allocations,
             }
-          : prepareExpenseDraft(draft, currentUserId);
+          : prepareExpenseDraft(draft, currentUserId, manualMemberIds);
       const newReceipts = [];
       for (const receipt of pendingReceipts) {
         newReceipts.push({
@@ -543,6 +579,7 @@ export function ExpenseFormPageClient({
           expenseDate: prepared.expenseDate,
           splitMethod: prepared.splitMethod,
           percentageEntries: prepared.percentageEntries,
+          ...(prepared.manualSource ? { manualSource: prepared.manualSource } : {}),
           allocations: prepared.allocations,
           payment:
             draft.paymentMethod === "cash"
@@ -610,6 +647,7 @@ export function ExpenseFormPageClient({
         expenseDate: prepared.expenseDate,
         splitMethod: prepared.splitMethod,
         percentageEntries: prepared.percentageEntries,
+        ...(prepared.manualSource ? { manualSource: prepared.manualSource } : {}),
         allocations: prepared.allocations,
         payment,
         newReceipts,
@@ -883,13 +921,19 @@ export function ExpenseFormPageClient({
         onSubmit={form.handleSubmit(() => saveExpense(), revealErrorsAndFocus)}
         noValidate
       >
-        <div className="grid content-start gap-4">
+        <div className="grid min-w-0 content-start gap-4">
           <ExpenseDetailsSection
             nameIssue={nameIssue}
             form={form}
             values={values}
             financialLocked={financialLocked}
             amountIssue={amountIssue}
+            manualAmount={preview.amount}
+            canSwitchMode={mode === "create" && manualExpenseEnabled}
+            setManualMode={(enabled) => {
+              form.setValue("manual.enabled", enabled, { shouldDirty: true });
+              setAttemptedSubmit(false);
+            }}
             earliestExpenseDate={earliestExpenseDate}
             businessDate={businessDate}
             dateIssue={dateIssue}
@@ -903,6 +947,16 @@ export function ExpenseFormPageClient({
             setConfirmCardToCash={setConfirmCardToCash}
           />
 
+          {draft.manual ? (
+            <ManualExpenseItems
+              form={form}
+              draft={draft.manual}
+              members={manualMembers}
+              locked={financialLocked}
+              showErrors={attemptedSubmit}
+              issues={preview.issues}
+            />
+          ) : (
           <ExpenseSplitSection
             financialLocked={financialLocked}
             members={members}
@@ -917,6 +971,7 @@ export function ExpenseFormPageClient({
             splitEntryWasInteractedWith={splitEntryWasInteractedWith}
             splitIssue={splitIssue}
           />
+          )}
 
           <ExpenseReceiptsSection
             original={original}
@@ -938,6 +993,10 @@ export function ExpenseFormPageClient({
           draft={draft}
           financialLocked={financialLocked}
           allocationStatus={allocationStatus}
+          manualMembers={manualMembers}
+          payerId={original?.expense.payerId ?? currentUserId}
+          currentUserId={currentUserId}
+          payerName={payerName}
           submitError={submitError}
           submitErrorRef={submitErrorRef}
           original={original}

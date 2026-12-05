@@ -1,3 +1,4 @@
+import type { ManualExpenseSource } from "@/domain/expenses/manual-expense";
 import type { ReceiptContent } from "../repositories";
 import { type ExpensePercentageSourceStatus } from "@/domain/expenses/expense-percentage-source";
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
@@ -34,6 +35,7 @@ export interface CreateExpenseCommand {
   readonly expenseDate: ExpenseDate;
   readonly splitMethod: SplitMethod;
   readonly percentageEntries?: readonly PercentageSplitEntry[];
+  readonly manualSource?: ManualExpenseSource;
   readonly allocations: readonly SplitAllocation[];
   readonly payment:
     | { readonly method: "cash" }
@@ -112,6 +114,7 @@ export interface EditExpenseCommand {
   readonly expenseDate: ExpenseDate;
   readonly splitMethod: SplitMethod;
   readonly percentageEntries?: readonly PercentageSplitEntry[];
+  readonly manualSource?: ManualExpenseSource;
   readonly allocations: readonly SplitAllocation[];
   readonly payment:
     | { readonly kind: "preserve" }

@@ -2,7 +2,9 @@
 
 ## Authorization and outcome
 
-**Readiness authorization received:** the owner subsequently requests fixing the release gaps and getting ready for deployment. D0–D2 preparation is now authorized; D3 production activation and D4 live release remain unexecuted. The release branch is `codex/mobile-glass-ui-release`, based on confirmed remote `0ae12b1`. The current active Ready rollback ID is owner-confirmed as `6ace4d2ce216ab03e861`; Site API access returns 401 and browser initialization fails, so that ID is not independently inspected. The CI coverage gap is repaired, and integrated verification is in progress. The Appwrite session suite also gains a synthetic Expense-list/date regression case; its final count must be recorded after enumeration.
+**Deployment authorization and completion:** the owner subsequently instructs “deploy to production.” D3–D4 completes with merge `36ad2ef`, active served deployment `6acfb7f47d0ef44a34f5`, green merged-main CI and 70 passing distinct live cases. [Production closeout](PRODUCTION_UI_RELEASE_2026-10-14.md) records the evidence and limits; no further phase or recurring monitoring is authorized.
+
+**Historical readiness authorization:** the preceding request authorizes D0–D2 preparation. The release branch is `codex/mobile-glass-ui-release`, based on confirmed remote `0ae12b1`; Ready rollback reference `6ace4d2ce216ab03e861` is owner-confirmed. Site API/browser access is unavailable at that checkpoint. The CI selection gaps and scoped test timing issues are subsequently repaired, and all exact-head gates pass. The production session suite includes 48 cases after the Expense/date regression.
 
 The owner requests a plan to deploy the accepted local changes. P0 is planning only and completes with this document. The proposed D0–D4 execution below has not started; no branch, commit, push, PR, merge or deployment is created by planning. Execute the release only after owner authorization, preserving the authorization already given when evaluating later gates.
 
@@ -103,4 +105,4 @@ The older `7a47d0e` reference belongs to the previous release's rollback history
 - Production activation is authorized before its triggering merge/push.
 - Live acceptance and rollback procedure are concrete and preserve users/data.
 
-Current status: P0 planning and D0–D1 candidate/local verification complete under the subsequent D0–D2 readiness authorization. D2 handoff results are recorded on the release PR; production activation D3–D4 remains unexecuted. See [the readiness record](DEPLOYMENT_READINESS_2026-10-14.md) for current gates and evidence.
+Current status: P0/D0–D2 preparation and owner-authorized D3–D4 production release are complete. PR #3 merges as `36ad2ef`; live deployment `6acfb7f47d0ef44a34f5` serves the verified tree, merged-main CI passes and all 70 distinct live acceptance cases pass. See [the readiness record](DEPLOYMENT_READINESS_2026-10-14.md) and [production closeout](PRODUCTION_UI_RELEASE_2026-10-14.md) for evidence and limits. No further phase or recurring monitor is authorized.

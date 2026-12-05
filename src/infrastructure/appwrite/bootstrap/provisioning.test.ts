@@ -86,6 +86,7 @@ function makeFakeBackend(tables: FakeTables = {}) {
     createBigIntColumn: pushColumn,
     createIntegerColumn: pushColumn,
     createDatetimeColumn: pushColumn,
+    createMediumtextColumn: pushColumn,
     createEnumColumn: pushColumn,
     createBooleanColumn: pushColumn,
     createIndex: async ({ tableId, key }: { tableId: string; key: string }) => {
