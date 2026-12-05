@@ -9,6 +9,7 @@ import { evaluateHouseholdDeletionEligibility, leaveHousehold, removeHouseholdMe
 import { transferLeadership } from "@/domain/membership/leadership-policy";
 import { assertHousehold, toBalanceExpense, type Household } from "@/domain/records/domain-records";
 import { auditEventId } from "@/domain/shared/identifiers";
+import { fromCarriedExpenseBalances } from "./carried-expense-balances";
 import { persistenceFailure } from "./repositories";
 import { fromCommandOutcomeRecord, fromExpenseRecord, fromHouseholdRecord, fromJoinRequestRecord, fromMembershipRecord, fromSettlementRecord, toAuditRecord, toCommandOutcomeRecord, toHouseholdRecord, toJoinRequestRecord, toMembershipRecord } from "./mappers";
 import { activeMembershipUserKey, membershipKey, pendingJoinUserKey } from "./keys";
@@ -225,19 +226,20 @@ async transferLeadership(input: Parameters<AtomicApplicationPersistence["transfe
 
 async leaveHousehold(input: Parameters<AtomicApplicationPersistence["leaveHousehold"]>[0]): Promise<void> {
     assertAuditMatches(input.auditEvent, input.householdId, input.actorId);
-    const tx = (await this.context.db()).transaction(["households", "memberships", "expenses", "settlements", "userProfiles", "notifications", "auditEvents"], "readwrite");
+    const tx = (await this.context.db()).transaction(["households", "memberships", "expenses", "carriedExpenseBalances", "settlements", "userProfiles", "notifications", "auditEvents"], "readwrite");
     try {
       const householdRaw = await tx.objectStore("households").get(input.householdId);
       if (!householdRaw || fromHouseholdRecord(householdRaw, input.householdId).deletedAt) throw householdStateChanged("The household is no longer active.");
-      const [membershipRecords, expenseRecords, settlementRecords] = await Promise.all([
+      const [membershipRecords, expenseRecords, settlementRecords, carry] = await Promise.all([
         tx.objectStore("memberships").index("householdId").getAll(input.householdId),
         tx.objectStore("expenses").index("householdId").getAll(input.householdId),
         tx.objectStore("settlements").index("householdId").getAll(input.householdId),
+        tx.objectStore("carriedExpenseBalances").get(input.householdId),
       ]);
       const memberships = membershipRecords.map((raw) => fromMembershipRecord(raw, raw.key));
       const expenses = expenseRecords.map((raw) => fromExpenseRecord(raw, raw.id));
       const settlements = settlementRecords.map((raw) => fromSettlementRecord(raw, raw.id));
-      const sheet = calculateHouseholdBalances(input.householdId, memberships, expenses.map(toBalanceExpense), settlements);
+      const sheet = calculateHouseholdBalances(input.householdId, memberships, expenses.map(toBalanceExpense), settlements, fromCarriedExpenseBalances(carry));
       let result;
       try {
         result = leaveHousehold(input.householdId, input.actorId, memberships, sheet, settlements);
@@ -255,19 +257,20 @@ async leaveHousehold(input: Parameters<AtomicApplicationPersistence["leaveHouseh
 
 async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["removeHouseholdMember"]>[0]): Promise<void> {
     assertAuditMatches(input.auditEvent, input.householdId, input.actorId);
-    const tx = (await this.context.db()).transaction(["households", "memberships", "expenses", "settlements", "userProfiles", "notifications", "auditEvents"], "readwrite");
+    const tx = (await this.context.db()).transaction(["households", "memberships", "expenses", "carriedExpenseBalances", "settlements", "userProfiles", "notifications", "auditEvents"], "readwrite");
     try {
       const householdRaw = await tx.objectStore("households").get(input.householdId);
       if (!householdRaw || fromHouseholdRecord(householdRaw, input.householdId).deletedAt) throw householdStateChanged("The household is no longer active.");
-      const [membershipRecords, expenseRecords, settlementRecords] = await Promise.all([
+      const [membershipRecords, expenseRecords, settlementRecords, carry] = await Promise.all([
         tx.objectStore("memberships").index("householdId").getAll(input.householdId),
         tx.objectStore("expenses").index("householdId").getAll(input.householdId),
         tx.objectStore("settlements").index("householdId").getAll(input.householdId),
+        tx.objectStore("carriedExpenseBalances").get(input.householdId),
       ]);
       const memberships = membershipRecords.map((raw) => fromMembershipRecord(raw, raw.key));
       const expenses = expenseRecords.map((raw) => fromExpenseRecord(raw, raw.id));
       const settlements = settlementRecords.map((raw) => fromSettlementRecord(raw, raw.id));
-      const sheet = calculateHouseholdBalances(input.householdId, memberships, expenses.map(toBalanceExpense), settlements);
+      const sheet = calculateHouseholdBalances(input.householdId, memberships, expenses.map(toBalanceExpense), settlements, fromCarriedExpenseBalances(carry));
       let result;
       try {
         result = removeHouseholdMember(input.householdId, input.actorId, input.targetId, memberships, sheet, settlements);
@@ -286,23 +289,24 @@ async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["remo
 
 async deleteHousehold(input: Parameters<AtomicApplicationPersistence["deleteHousehold"]>[0]): Promise<void> {
     assertAuditMatches(input.auditEvent, input.householdId, input.actorId);
-    const tx = (await this.context.db()).transaction(["households", "memberships", "joinRequests", "expenses", "settlements", "auditEvents"], "readwrite");
+    const tx = (await this.context.db()).transaction(["households", "memberships", "joinRequests", "expenses", "carriedExpenseBalances", "settlements", "auditEvents"], "readwrite");
     try {
       const householdRaw = await tx.objectStore("households").get(input.householdId);
       if (!householdRaw) throw householdStateChanged("The household is no longer available.");
       const household = fromHouseholdRecord(householdRaw, input.householdId);
       if (household.deletedAt) throw householdStateChanged("The household is already closed.");
-      const [membershipRecords, joinRequestRecords, expenseRecords, settlementRecords] = await Promise.all([
+      const [membershipRecords, joinRequestRecords, expenseRecords, settlementRecords, carry] = await Promise.all([
         tx.objectStore("memberships").index("householdId").getAll(input.householdId),
         tx.objectStore("joinRequests").index("householdId").getAll(input.householdId),
         tx.objectStore("expenses").index("householdId").getAll(input.householdId),
         tx.objectStore("settlements").index("householdId").getAll(input.householdId),
+        tx.objectStore("carriedExpenseBalances").get(input.householdId),
       ]);
       const memberships = membershipRecords.map((raw) => fromMembershipRecord(raw, raw.key));
       const requests = joinRequestRecords.map((raw) => fromJoinRequestRecord(raw, raw.id));
       const expenses = expenseRecords.map((raw) => fromExpenseRecord(raw, raw.id));
       const settlements = settlementRecords.map((raw) => fromSettlementRecord(raw, raw.id));
-      const sheet = calculateHouseholdBalances(input.householdId, memberships, expenses.map(toBalanceExpense), settlements);
+      const sheet = calculateHouseholdBalances(input.householdId, memberships, expenses.map(toBalanceExpense), settlements, fromCarriedExpenseBalances(carry));
       const eligibility = evaluateHouseholdDeletionEligibility(input.householdId, input.actorId, memberships, sheet, settlements);
       if (!eligibility.eligible) throw householdStateChanged("Household deletion eligibility changed before confirmation.");
       await tx.objectStore("households").put(toHouseholdRecord({ ...household, updatedAt: input.auditEvent.occurredAt, deletedAt: input.auditEvent.occurredAt, deletedByUserId: input.actorId }));

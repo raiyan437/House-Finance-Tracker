@@ -1,5 +1,5 @@
 import { ApplicationError } from "@/application/errors/application-error";
-import type { ApplicationRepositories, CurrentSession } from "@/application/repositories";
+import { readHouseholdExpenseLedger, type ApplicationRepositories, type CurrentSession } from "@/application/repositories";
 import { calculateHouseholdBalances } from "@/domain/balances/calculate-household-balances";
 import { generateSettlementRecommendations } from "@/domain/balances/settlement-recommendations";
 import { toBalanceExpense } from "@/domain/records/domain-records";
@@ -22,11 +22,11 @@ export class HouseholdAnalyticsApplicationService {
 
   private async source(householdId: HouseholdId): Promise<AnalyticsSourceSnapshot> {
     const actorId = await this.session.getCurrentUserId();
-    const [household, membership, memberships, expenses, settlements] = await Promise.all([
+    const [household, membership, memberships, { expenses, carried }, settlements] = await Promise.all([
       this.repositories.households.getById(householdId),
       this.repositories.memberships.get(householdId, actorId),
       this.repositories.memberships.listByHousehold(householdId),
-      this.repositories.expenses.listHouseholdHistory(householdId),
+      readHouseholdExpenseLedger(this.repositories.expenses, householdId),
       this.repositories.settlements.listByHousehold(householdId),
     ]);
     if (!household || household.deletedAt || !membership || membership.status !== "active") {
@@ -43,6 +43,7 @@ export class HouseholdAnalyticsApplicationService {
       memberships,
       expenses.map(toBalanceExpense),
       settlements,
+      carried,
     );
     return Object.freeze({
       householdId,

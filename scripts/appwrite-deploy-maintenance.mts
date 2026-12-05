@@ -22,13 +22,12 @@ try {
   if (packaged.status !== 0) throw new Error(`Function packaging failed: ${packaged.stderr.trim()}`);
   const client = new Client().setEndpoint(env.endpoint).setProject(env.projectId).setKey(env.bootstrapApiKey);
   const functions = new Functions(client);
-  await functions.update({
+  const maintenanceConfig = {
     functionId: "maintenance",
     name: "Maintenance worker",
     runtime: Runtime.Node22,
     execute: [],
     events: [],
-    schedule: "0 0 * * *",
     timeout: 300,
     enabled: true,
     logging: true,
@@ -42,7 +41,10 @@ try {
       ProjectKeyScopes.FilesRead,
       ProjectKeyScopes.FilesWrite,
     ],
-  });
+  };
+  // Preserve the current schedule while staging config. The new interval is
+  // enabled only after the new code has reached the ready state.
+  await functions.update(maintenanceConfig);
   const deployment = await functions.createDeployment({
     functionId: "maintenance",
     code: InputFile.fromPath(archive),
@@ -56,8 +58,9 @@ try {
     current = await functions.getDeployment({ functionId: "maintenance", deploymentId: deployment.$id });
   }
   if (current.status !== "ready") throw new Error(`Maintenance deployment did not become ready (status: ${current.status}).`);
+  await functions.update({ ...maintenanceConfig, interval: 60 });
   const configured = await functions.get({ functionId: "maintenance" });
-  if (configured.deploymentId !== deployment.$id || configured.entrypoint !== "src/main.js" || configured.execute.length !== 0) {
+  if (!configured.enabled || configured.deploymentId !== deployment.$id || configured.entrypoint !== "src/main.js" || configured.execute.length !== 0) {
     throw new Error("Maintenance deployment activation/configuration verification failed.");
   }
   console.log(JSON.stringify({ ...sanitizeProjectMeta(env), functionId: "maintenance", deploymentId: deployment.$id, status: current.status, active: true, entrypoint: configured.entrypoint }, null, 2));

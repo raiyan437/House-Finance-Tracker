@@ -5,6 +5,7 @@ import type { AtomicApplicationPersistence } from "@/application/repositories";
 import { calculateHouseholdBalances } from "@/domain/balances/calculate-household-balances";
 import { assertHouseholdFinancialState } from "@/domain/balances/household-financial-state";
 import { generateSettlementRecommendations } from "@/domain/balances/settlement-recommendations";
+import { fromCarriedExpenseBalances } from "./carried-expense-balances";
 import { DomainError } from "@/domain/shared/domain-error";
 import { toBalanceExpense } from "@/domain/records/domain-records";
 
@@ -29,7 +30,7 @@ async createSettlement(input: Parameters<AtomicApplicationPersistence["createSet
     }
     if (input.idempotency.actorId !== input.settlement.senderId || input.idempotency.commandType !== "create-pending-settlement") throw new ApplicationError("CONFLICT", "Settlement command identity is inconsistent.");
     const tx = (await this.context.db()).transaction(
-      ["memberships", "expenses", "settlements", "userProfiles", "notifications", "auditEvents", "commandOutcomes"],
+      ["memberships", "expenses", "carriedExpenseBalances", "settlements", "userProfiles", "notifications", "auditEvents", "commandOutcomes"],
       "readwrite",
     );
     try {
@@ -41,10 +42,11 @@ async createSettlement(input: Parameters<AtomicApplicationPersistence["createSet
         await tx.done;
         return existing.resourceId;
       }
-      const [membershipRows, expenseRows, settlementRows] = await Promise.all([
+      const [membershipRows, expenseRows, settlementRows, carry] = await Promise.all([
         tx.objectStore("memberships").index("householdId").getAll(input.settlement.householdId),
         tx.objectStore("expenses").index("householdId").getAll(input.settlement.householdId),
         tx.objectStore("settlements").index("householdId").getAll(input.settlement.householdId),
+        tx.objectStore("carriedExpenseBalances").get(input.settlement.householdId),
       ]);
       const memberships = membershipRows.map((row) => fromMembershipRecord(row, row.key));
       const expenses = expenseRows.map((row) => fromExpenseRecord(row, row.id));
@@ -54,6 +56,7 @@ async createSettlement(input: Parameters<AtomicApplicationPersistence["createSet
         memberships,
         expenses.map(toBalanceExpense),
         settlements,
+        fromCarriedExpenseBalances(carry),
       );
       const revalidated = createPendingSettlement({
         settlementId: input.settlement.settlementId,
@@ -98,7 +101,7 @@ async createSettlement(input: Parameters<AtomicApplicationPersistence["createSet
 
 async transitionSettlement(input: Parameters<AtomicApplicationPersistence["transitionSettlement"]>[0]): Promise<void> {
     if (input.expectedStatus !== "pending" || input.settlement.status === "pending") throw new ApplicationError("CONFLICT", "Settlement transitions must start from Pending and become terminal.");
-    const tx = (await this.context.db()).transaction(["memberships", "expenses", "settlements", "userProfiles", "notifications", "auditEvents"], "readwrite");
+    const tx = (await this.context.db()).transaction(["memberships", "expenses", "carriedExpenseBalances", "settlements", "userProfiles", "notifications", "auditEvents"], "readwrite");
     try {
       const raw = await tx.objectStore("settlements").get(input.settlement.settlementId);
       if (!raw) throw new ApplicationError("NOT_FOUND", "Settlement not found.");
@@ -107,16 +110,18 @@ async transitionSettlement(input: Parameters<AtomicApplicationPersistence["trans
       if (existing.status !== input.expectedStatus) throw new ApplicationError("CONFLICT", "Settlement status changed before transition.");
       assertSettlementIdentityUnchanged(existing, input.settlement);
       if (input.settlement.status === "confirmed") {
-        const [membershipRows, expenseRows, settlementRows] = await Promise.all([
+        const [membershipRows, expenseRows, settlementRows, carry] = await Promise.all([
           tx.objectStore("memberships").index("householdId").getAll(input.settlement.householdId),
           tx.objectStore("expenses").index("householdId").getAll(input.settlement.householdId),
           tx.objectStore("settlements").index("householdId").getAll(input.settlement.householdId),
+          tx.objectStore("carriedExpenseBalances").get(input.settlement.householdId),
         ]);
         assertHouseholdFinancialState(
           input.settlement.householdId,
           membershipRows.map((row) => fromMembershipRecord(row, row.key)),
           expenseRows.map((row) => fromExpenseRecord(row, row.id)),
           settlementRows.map((row) => row.id === input.settlement.settlementId ? input.settlement : fromSettlementRecord(row, row.id)),
+          fromCarriedExpenseBalances(carry),
         );
       }
       await tx.objectStore("settlements").put(toSettlementRecord(input.settlement));

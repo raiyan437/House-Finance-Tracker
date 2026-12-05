@@ -1,5 +1,7 @@
 import "server-only";
 import type { ProductRequestContext } from "./context.server";
+import { calendarMonth } from "@/application/analytics/calendar-month";
+import { commandId } from "@/domain/shared/identifiers";
 
 /**
  * Trusted command surface: every function executes the unchanged application
@@ -78,6 +80,25 @@ export function removeCard(context: ProductRequestContext, cardId: string, expec
 
 export function createExpense(context: ProductRequestContext, command: Record<string, unknown>) {
   return context.application.expenses.createExpense(command as never);
+}
+
+export function savePersonalSalary(context: ProductRequestContext, input: Readonly<{ month: string; amount: string; revision: number; commandId: string }>) {
+  return context.personalActions.saveSalary(calendarMonth(input.month), { amount: input.amount }, input.revision, commandId(input.commandId));
+}
+
+export function createPersonalExpense(context: ProductRequestContext, input: Readonly<{ name: string; date: string; amount: string; commandId: string }>) {
+  return context.personalActions.addExpense(input, commandId(input.commandId));
+}
+
+export function editPersonalExpense(
+  context: ProductRequestContext,
+  input: Readonly<{ id: string; revision: number; name: string; date: string; amount: string; commandId: string }>,
+) {
+  return context.personalActions.editExpense({ id: input.id, revision: input.revision }, input, commandId(input.commandId));
+}
+
+export function removePersonalExpense(context: ProductRequestContext, input: Readonly<{ id: string; revision: number; commandId: string }>) {
+  return context.personalActions.removeExpense({ id: input.id, revision: input.revision }, commandId(input.commandId));
 }
 
 export function editExpense(context: ProductRequestContext, command: Record<string, unknown>) {

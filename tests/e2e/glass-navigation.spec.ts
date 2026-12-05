@@ -35,7 +35,7 @@ test("glass is bounded to navigation with stable desktop hover targets @critical
     expect(glass!.x).toBeGreaterThan(logo!.x + logo!.width);
     expect(glass!.x + glass!.width).toBeLessThan(accounts!.x);
     await expect(page.locator(".journey-header")).toHaveCSS("backdrop-filter", "none");
-    await expect(top.getByRole("link")).toHaveCount(5);
+    await expect(top.getByRole("link")).toHaveCount(6);
     const expenses = top.getByRole("link", { name: "Navigate to Expenses", exact: true });
     const before = await expenses.boundingBox();
     await expenses.hover();
@@ -221,7 +221,7 @@ test("the single selected pill stretches, compresses and carries only clipped na
     else expect(current!.width).toBeLessThan(destinationBox!.width * .95);
     await expect(destination).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
     await expect(lens.locator("a,button,input,[tabindex],[id]")).toHaveCount(0);
-    await expect(lens.locator(".journey-glass-ink-item")).toHaveCount(5);
+    await expect(lens.locator(".journey-glass-ink-item")).toHaveCount(6);
     const alignment = await lens.locator(".journey-glass-ink-item").nth(1).evaluate((item) => {
       const original = document.querySelector('.journey-top-link[href="/expenses"] .journey-glass-visual')!;
       const a = item.getBoundingClientRect(), b = original.getBoundingClientRect();

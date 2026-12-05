@@ -6,24 +6,25 @@ import { LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDevelopmentToolsSlots } from "@/presentation/devtools/development-tools-slots";
 import { useApplicationRuntime } from "@/presentation/runtime/application-runtime-context";
-import { desktopNavigationItems } from "./navigation-items";
+import { desktopNavigationItems, visibleNavigationItems } from "./navigation-items";
 import { GlassSelection } from "./glass-selection";
 
-export function DesktopSidebar() {
+export function DesktopSidebar({ personalAvailable = false }: Readonly<{ personalAvailable?: boolean }>) {
   const pathname = usePathname();
   const runtime = useApplicationRuntime();
+  const items = visibleNavigationItems(desktopNavigationItems, personalAvailable);
   const developmentTools = useDevelopmentToolsSlots();
   const canSignOut = runtime.status === "ready" && typeof runtime.signOut === "function";
   const joinRequestCount = runtime.status === "ready" && runtime.household.status === "active-leader"
     ? runtime.household.joinRequests.length : 0;
 
   return (
-    <aside className="journey-rail fixed left-0 z-20 hidden w-18 overflow-visible lg:flex lg:flex-col" data-sidebar-collapsed="true" id="desktop-sidebar">
+    <aside className="journey-rail fixed left-0 z-20 hidden w-18 overflow-visible lg:flex lg:flex-col" data-personal-nav={personalAvailable || undefined} data-sidebar-collapsed="true" id="desktop-sidebar">
       <div className="journey-rail-stack journey-glass-surface">
       <nav aria-label="Primary navigation" className="relative px-2 pt-2">
         <GlassSelection routeKey={pathname} />
         <ul className="grid gap-2">
-          {desktopNavigationItems.map((item) => {
+          {items.map((item) => {
             const active = item.isActive(pathname);
             const Icon = item.icon;
             const actionCount = item.href === "/settlements" && runtime.status === "ready"

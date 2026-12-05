@@ -194,7 +194,9 @@ describe("R1 read plane parity: Appwrite projections equal local projections", (
   });
 
   function appwriteApplication(actorEmail: string, writable = false): HouseFinanceApplication {
-    const repositories = createAppwriteReadRepositories(reader, ACTOR, actorEmail);
+    const repositories = createAppwriteReadRepositories(reader, ACTOR, actorEmail, {
+      now: () => SEED_INSTANT as IsoInstant,
+    });
     return new HouseFinanceApplication({
       repositories: repositories as unknown as ApplicationRepositories,
       atomic: writable

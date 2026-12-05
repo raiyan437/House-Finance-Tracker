@@ -353,7 +353,7 @@ async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["remo
 
 /**
    * At ten members and ten pending requests, the transaction stages at most
-   * 56 writes including the financial guard touch, releases and command outcome.
+   * 66 writes including carried rows, releases and the command outcome.
    */
   async deleteHousehold(input: Parameters<AtomicApplicationPersistence["deleteHousehold"]>[0]): Promise<void> {
     const tablesDB = this.context.tablesDB;
@@ -375,6 +375,16 @@ async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["remo
         this.context.assertExactZeroBalance(context.sheet, String(member.userId), "deleting the household");
       }
       this.context.assertNoPendingSettlement(context.settlements, null, "deleting the household");
+
+      for (const carried of context.carriedRows) {
+        await tablesDB.deleteRow({
+          databaseId: "hft",
+          tableId: TABLE.carriedExpenseBalances,
+          rowId: String(carried.$id),
+          transactionId: tx.id,
+        });
+        tx.recordStagedOperation();
+      }
 
       await tablesDB.updateRow({
         databaseId: "hft",

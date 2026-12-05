@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { ApplicationError, ReceiptSagaPartialSuccessError } from "@/application/errors/application-error";
 import type { ProductCapabilities } from "@/application/runtime-capabilities";
 import type { CalendarMonth } from "@/application/analytics/calendar-month";
+import { expenseDateWindowForBusinessDate } from "@/domain/dates/business-calendar";
+import { expenseDate } from "@/domain/dates/expense-date";
+import type { PersonalActions, PersonalMonthView } from "@/application/personal/personal-ledger";
 import { requestJson as transportJson, requestResponse, SESSION_EXPIRED_EVENT, FORBIDDEN_EVENT, BEFORE_WRITE_EVENT } from "@/presentation/runtime/production-transport";
 import { toast } from "sonner";
 import { Toaster } from "@/components/ui/sonner";
@@ -374,6 +377,15 @@ function buildReadyState(
     markAllRead: () => requestJson<NotificationMarkAllReadView>("/api/app/notifications/mark-all-read", { method: "POST" }),
   });
 
+  const personalActions = Object.freeze<PersonalActions>({
+    getExpenseDateWindow: () => expenseDateWindowForBusinessDate(expenseDate(businessDate)),
+    getMonth: (month) => requestJson<PersonalMonthView>(`/api/app/personal?month=${encodeURIComponent(month)}`),
+    saveSalary: (month, input, revision) => postGeneratedCommand("/api/app/personal-salary", { month, amount: input.amount, revision }),
+    addExpense: (input) => postGeneratedCommand("/api/app/personal-expense-create", input),
+    editExpense: (target, input) => postGeneratedCommand("/api/app/personal-expense-edit", { ...target, ...input }),
+    removeExpense: (target) => postGeneratedCommand("/api/app/personal-expense-remove", target),
+  });
+
   return Object.freeze({
     status: "ready" as const,
     session,
@@ -387,6 +399,7 @@ function buildReadyState(
     analyticsActions,
     profileActions,
     notificationActions,
+    personalActions,
   });
 }
 
@@ -417,6 +430,7 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
       invalidated = true;
       readController.abort();
       clearTimeout(scheduled);
+      if (businessDateRefresh) clearInterval(businessDateRefresh);
       retryCommandIds.clear();
       setAuthRedirect(destination);
       setState({ status: "loading" });
@@ -488,11 +502,13 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
     window.addEventListener("pageshow", scheduleRefresh);
     window.addEventListener("online", scheduleRefresh);
     document.addEventListener("visibilitychange", scheduleRefresh);
+    const businessDateRefresh = setInterval(scheduleRefresh, 60_000);
     void refresh();
     return () => {
       disposed = true;
       readController.abort();
       clearTimeout(scheduled);
+      clearInterval(businessDateRefresh);
       window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
       window.removeEventListener(BEFORE_WRITE_EVENT, onBeforeWrite);
       window.removeEventListener(FORBIDDEN_EVENT, onForbidden);
@@ -510,7 +526,7 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
   return (
     <ApplicationRuntimeProvider value={state}>
       <DevelopmentToolsSlotsProvider value={undefined}>
-        <AppShell pageLoading={connection === "checking"}>
+        <AppShell personalAvailable pageLoading={connection === "checking"}>
           {connection === "unavailable" ? <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-secondary px-4 py-3 text-sm" role="status" aria-live="polite">
             <p>Connection unavailable. Your draft is still here. Reconnect before saving.</p>
             <Button type="button" variant="outline" onClick={() => void refreshRef.current()}>Retry connection</Button>

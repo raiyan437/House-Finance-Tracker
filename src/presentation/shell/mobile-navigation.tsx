@@ -25,7 +25,7 @@ import {
 import { cn } from "@/lib/utils";
 import { useApplicationRuntime } from "@/presentation/runtime/application-runtime-context";
 import { useDevelopmentToolsSlots } from "@/presentation/devtools/development-tools-slots";
-import { moreNavigationItems } from "./navigation-items";
+import { moreNavigationItems, visibleNavigationItems } from "./navigation-items";
 import { GlassSelection } from "./glass-selection";
 
 interface MobileLinkProps {
@@ -81,14 +81,15 @@ function MobileLink({
   );
 }
 
-export function MobileNavigation() {
+export function MobileNavigation({ personalAvailable = false }: Readonly<{ personalAvailable?: boolean }>) {
   const pathname = usePathname();
   const runtime = useApplicationRuntime();
   const logoutInProgressRef = useRef(false);
   const [logoutInProgress, setLogoutInProgress] = useState(false);
   const developmentTools = useDevelopmentToolsSlots();
   const canSignOut = runtime.status === "ready" && typeof runtime.signOut === "function";
-  const moreActive = moreNavigationItems.some((item) => item.isActive(pathname));
+  const moreItems = visibleNavigationItems(moreNavigationItems, personalAvailable);
+  const moreActive = moreItems.some((item) => item.isActive(pathname));
   const settlementActionCount = runtime.status === "ready"
     ? runtime.session.settlementActionCount
     : 0;
@@ -182,7 +183,7 @@ export function MobileNavigation() {
               <SheetDescription>Additional House Finance destinations.</SheetDescription>
             </SheetHeader>
             <nav aria-label="More navigation" className="grid gap-2 p-4 pb-8">
-              {moreNavigationItems.map((item) => {
+              {moreItems.map((item) => {
                 const Icon = item.icon;
                 const active = item.isActive(pathname);
 

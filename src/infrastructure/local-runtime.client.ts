@@ -15,8 +15,16 @@ import { initializeLocalDatabase } from "./indexeddb/seed";
 import { sweepExpiredLocalReceiptContent } from "./receipt-retention-sweep";
 import { decodeReceiptContentInBrowser } from "./browser/receipt-content-decoder";
 import type { UserProfile } from "@/domain/records/domain-records";
+import type { UserId } from "@/domain/shared/identifiers";
+import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
+import type { ExpenseDate } from "@/domain/dates/expense-date";
+import { personalActionsForOwner } from "@/application/personal/personal-ledger";
+import { IndexedDbPersonalLedger } from "./indexeddb/personal-ledger";
+import { purgeExpiredLocalExpenses } from "./indexeddb/expense-retention";
 
 export class LocalDevelopmentRuntime {
+  private expenseCutoff: ExpenseDate | undefined;
+
   private constructor(
     readonly databaseName: string,
     private connection: IDBPDatabase<HouseFinanceDatabase>,
@@ -38,12 +46,7 @@ export class LocalDevelopmentRuntime {
     const atomicPersistence = new IndexedDbAtomicApplicationPersistence(connection);
     const currentSession = new LocalCurrentSession(connection);
 
-    // Owner-approved local retention enforcement: opportunistically expire
-    // receipt content past the rolling three-calendar-month cutoff during
-    // bootstrap. Privileged infrastructure work; no UI trigger or purge action.
-    void sweepExpiredLocalReceiptContent(repositories.receipts);
-
-    return new LocalDevelopmentRuntime(
+    const runtime = new LocalDevelopmentRuntime(
       databaseName,
       connection,
       repositories,
@@ -51,6 +54,14 @@ export class LocalDevelopmentRuntime {
       currentSession,
       new HouseFinanceApplication({ repositories, atomic: atomicPersistence, session: currentSession, values: new BrowserApplicationValues(), receiptContentDecoder: decodeReceiptContentInBrowser }),
     );
+    try {
+      await runtime.refreshExpenseRetention();
+    } catch (error) {
+      connection.close();
+      throw error;
+    }
+    void sweepExpiredLocalReceiptContent(repositories.receipts);
+    return runtime;
   }
 
   async listDevelopmentIdentities(): Promise<readonly UserProfile[]> {
@@ -66,11 +77,25 @@ export class LocalDevelopmentRuntime {
     );
   }
 
+  personalActions(ownerId: UserId) {
+    return personalActionsForOwner(new IndexedDbPersonalLedger(this.connection), ownerId, () => isoInstant(new Date().toISOString()));
+  }
+
+  async refreshExpenseRetention(): Promise<boolean> {
+    const { earliestAllowedDate } = expenseDateWindowAt(isoInstant(new Date().toISOString()));
+    if (this.expenseCutoff && this.expenseCutoff >= earliestAllowedDate) return false;
+    await purgeExpiredLocalExpenses(this.connection, earliestAllowedDate);
+    this.expenseCutoff = earliestAllowedDate;
+    return true;
+  }
+
   async resetAndReseed(): Promise<void> {
     this.connection.close();
     await deleteLocalDatabase(this.databaseName);
     this.connection = await openLocalDatabase(this.databaseName);
     await initializeLocalDatabase(this.connection);
+    this.expenseCutoff = undefined;
+    await this.refreshExpenseRetention();
     this.repositories = new IndexedDbRepositories(this.connection);
     this.atomicPersistence = new IndexedDbAtomicApplicationPersistence(this.connection);
     this.currentSession = new LocalCurrentSession(this.connection);

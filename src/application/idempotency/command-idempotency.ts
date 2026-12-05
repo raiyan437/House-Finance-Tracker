@@ -30,6 +30,10 @@ export const COMMAND_TYPES = [
   "delete-household",
   "update-profile-display-name",
   "create-expense-comment",
+  "save-personal-salary",
+  "create-personal-expense",
+  "edit-personal-expense",
+  "remove-personal-expense",
 ] as const;
 export type CommandType = (typeof COMMAND_TYPES)[number];
 

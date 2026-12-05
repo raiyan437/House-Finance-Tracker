@@ -76,6 +76,7 @@
 }
 @media (max-height: 620px) and (min-width: 1024px) {
   .journey-rail-stack.journey-glass-surface { margin-inline: 4px; }
+  .journey-rail[data-personal-nav] .journey-rail-stack.journey-glass-surface { margin-inline: 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   .journey-glass-visual, .journey-glass-ink-item, .journey-top-link::before, .journey-rail nav a::before, .journey-rail-account > button::before { transition: none; transform: none !important; }

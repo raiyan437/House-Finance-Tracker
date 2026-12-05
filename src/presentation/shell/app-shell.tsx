@@ -14,9 +14,10 @@ import { PageContainer } from "./page-container";
 interface AppShellProps {
   readonly children: React.ReactNode;
   readonly pageLoading?: boolean;
+  readonly personalAvailable?: boolean;
 }
 
-export function AppShell({ children, pageLoading = false }: AppShellProps) {
+export function AppShell({ children, pageLoading = false, personalAvailable = false }: AppShellProps) {
   const runtime = useApplicationRuntime();
   const pathname = usePathname();
   const routeSurface = useRef<HTMLDivElement>(null);
@@ -63,8 +64,8 @@ export function AppShell({ children, pageLoading = false }: AppShellProps) {
       <a className="skip-link" href="#main-content">
         Skip to content
       </a>
-      <DesktopHeader />
-      <DesktopSidebar />
+      <DesktopHeader personalAvailable={personalAvailable} />
+      <DesktopSidebar personalAvailable={personalAvailable} />
       <div className="min-w-0 lg:col-start-2">
         {runtime.status === "error" ? (
           <div className="border-b border-danger/20 bg-danger-soft px-4 py-3 text-sm text-danger" role="alert">
@@ -89,7 +90,7 @@ export function AppShell({ children, pageLoading = false }: AppShellProps) {
           </div>
         </main>
       </div>
-      <MobileNavigation />
+      <MobileNavigation personalAvailable={personalAvailable} />
     </div>
   );
 }

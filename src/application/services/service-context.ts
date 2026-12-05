@@ -1,6 +1,7 @@
 import { ApplicationError } from "../errors/application-error";
 import { type BackdatedExpenseConfirmationAuthority } from "../expenses/backdated-expense-confirmation";
 import { type ReceiptContentDecoder } from "../receipts/receipt-content-validation";
+import { readHouseholdExpenseLedger } from "../repositories";
 import type { AtomicApplicationPersistence, ApplicationRepositories, CurrentSession } from "../repositories";
 import { calculateHouseholdBalances } from "@/domain/balances/calculate-household-balances";
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
@@ -37,11 +38,11 @@ export async function requireActiveMembership(repositories: ApplicationRepositor
 }
 
 export async function financialContext(repositories: ApplicationRepositories, household: HouseholdId) {
-  const [memberships, expenses, settlements] = await Promise.all([
+  const [memberships, { expenses, carried }, settlements] = await Promise.all([
     repositories.memberships.listByHousehold(household),
-    repositories.expenses.listHouseholdHistory(household),
+    readHouseholdExpenseLedger(repositories.expenses, household),
     repositories.settlements.listByHousehold(household),
   ]);
-  const sheet = calculateHouseholdBalances(household, memberships, expenses.map(toBalanceExpense), settlements);
+  const sheet = calculateHouseholdBalances(household, memberships, expenses.map(toBalanceExpense), settlements, carried);
   return { memberships, expenses, settlements, sheet };
 }

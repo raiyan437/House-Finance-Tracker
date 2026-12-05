@@ -10,7 +10,6 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from "@/components/ui/sheet";
 import { userId } from "@/domain/shared/identifiers";
 import { usePhoneLayout } from "@/presentation/components/use-phone-layout";
-import { currentLocalMonth } from "./expense-ui";
 
 interface ExpenseFiltersProps {
   readonly query: ExpenseListQuery;
@@ -44,12 +43,12 @@ function ExpenseFilterSelect({ label, children, triggerClassName, displayValue, 
 function ExpenseMonthFilter({ query, months, updateQuery }: ExpenseFiltersProps) {
   return (
     <ExpenseFilterSelect label="Month" value={query.month} onValueChange={(value) => updateQuery((current) => ({ ...current, month: value as ExpenseListQuery["month"] }))}>
-      <SelectItem value="all">All Months</SelectItem>{months.map((month) => <SelectItem key={month} value={month}>{monthOptionLabel(month)}</SelectItem>)}
+      <SelectItem value="all">Last 3 Months</SelectItem>{months.map((month) => <SelectItem key={month} value={month}>{monthOptionLabel(month)}</SelectItem>)}
     </ExpenseFilterSelect>
   );
 }
 
-function ExpenseAdditionalFilters({ query, payers, updateQuery }: ExpenseFiltersProps) {
+function ExpenseAdditionalFilters({ query, months, payers, updateQuery }: ExpenseFiltersProps) {
   return <>
     <ExpenseFilterSelect label="Paid By" value={query.payerId} onValueChange={(value) => updateQuery((current) => ({ ...current, payerId: value === "all" ? "all" : userId(value) }))}>
       <SelectItem value="all">All Members</SelectItem>{payers.map((payer) => <SelectItem key={payer.userId} value={payer.userId}>{payer.displayName}{payer.former ? " (Former member)" : ""}</SelectItem>)}
@@ -60,7 +59,7 @@ function ExpenseAdditionalFilters({ query, payers, updateQuery }: ExpenseFilters
     <ExpenseFilterSelect label="Sort" value={query.sort} onValueChange={(value) => updateQuery((current) => ({ ...current, sort: value as ExpenseListQuery["sort"] }))}>
       <SelectItem value="newest">Newest to Oldest</SelectItem><SelectItem value="oldest">Oldest to Newest</SelectItem>
     </ExpenseFilterSelect>
-    <Button className="self-end rounded-[12px] border bg-card text-row" type="button" variant="ghost" onClick={() => updateQuery(() => defaultExpenseListQuery(currentLocalMonth()))}>Clear Filters</Button>
+    <Button className="self-end rounded-[12px] border bg-card text-row" type="button" variant="ghost" onClick={() => updateQuery(() => defaultExpenseListQuery(months[0]))}>Clear Filters</Button>
   </>;
 }
 

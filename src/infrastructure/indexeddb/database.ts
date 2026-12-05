@@ -9,7 +9,7 @@ import {
 } from "./mappers";
 
 export const LOCAL_DATABASE_NAME = "house-finance-tracker-local";
-export const LOCAL_DATABASE_VERSION = 7;
+export const LOCAL_DATABASE_VERSION = 9;
 
 export type DatabaseSource = IDBPDatabase<HouseFinanceDatabase> | Promise<IDBPDatabase<HouseFinanceDatabase>>;
 
@@ -203,6 +203,21 @@ export async function openLocalDatabase(
         notifications.createIndex("recipientCreatedAtId", ["recipientUserId", "createdAt", "id"]);
         notifications.createIndex("recipientReadAt", "recipientUserId");
         notifications.createIndex("createdAt", "createdAt");
+      }
+      if (oldVersion < 8) {
+        database.createObjectStore("personalSalaries", { keyPath: ["ownerId", "month"] });
+        const personalExpenses = database.createObjectStore("personalExpenses", { keyPath: ["ownerId", "id"] });
+        personalExpenses.createIndex("ownerDate", ["ownerId", "date"]);
+        if (database.objectStoreNames.contains("expenses")) {
+          transaction.objectStore("expenses").createIndex("householdDate", ["householdId", "expenseDate"]);
+        }
+      }
+      if (oldVersion < 9) {
+        database.createObjectStore("carriedExpenseBalances", { keyPath: "householdId" });
+        if (database.objectStoreNames.contains("expenses")) {
+          transaction.objectStore("expenses").createIndex("expenseDate", "expenseDate");
+        }
+        transaction.objectStore("personalExpenses").createIndex("date", "date");
       }
     },
     blocked() {

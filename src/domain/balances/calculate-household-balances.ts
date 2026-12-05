@@ -14,7 +14,7 @@ import {
 import type { SettlementRecord } from "../settlements/settlement-types";
 import { assertSettlementRecord } from "../settlements/settlement-invariants";
 import { assertCompleteAllocation } from "../splits/split-invariants";
-import type { HouseholdBalanceSheet, MemberBalance } from "./balance-types";
+import type { CarriedExpenseBalance, HouseholdBalanceSheet, MemberBalance } from "./balance-types";
 
 const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
 const MIN_SAFE = BigInt(Number.MIN_SAFE_INTEGER);
@@ -42,11 +42,29 @@ function requireKnownMember(
   }
 }
 
+function applyExpense(working: Map<UserId, bigint>, expense: BalanceExpense): void {
+  if (expense.deleted) return;
+  working.set(expense.payerId, (working.get(expense.payerId) ?? BigInt(0)) + BigInt(expense.amount));
+  for (const allocation of expense.allocations) {
+    working.set(allocation.participantId, (working.get(allocation.participantId) ?? BigInt(0)) - BigInt(allocation.share));
+  }
+}
+
+export function carryExpenseBalances(
+  previous: readonly CarriedExpenseBalance[],
+  expired: readonly BalanceExpense[],
+): readonly CarriedExpenseBalance[] {
+  const carried = new Map(previous.map(({ memberId, amount }) => [memberId, amount]));
+  for (const expense of expired) applyExpense(carried, expense);
+  return [...carried].filter(([, amount]) => amount !== BigInt(0)).map(([memberId, amount]) => ({ memberId, amount }));
+}
+
 export function calculateHouseholdBalances(
   household: HouseholdId,
   memberships: readonly MembershipSnapshot[],
   expenses: readonly BalanceExpense[],
   settlements: readonly SettlementRecord[],
+  carried: readonly CarriedExpenseBalance[] = [],
 ): HouseholdBalanceSheet {
   householdId(household);
   const canonicalMembers = canonicalMemberships(household, memberships);
@@ -54,6 +72,20 @@ export function calculateHouseholdBalances(
   const working = new Map<UserId, bigint>(
     canonicalMembers.map((member) => [member.userId, BigInt(0)]),
   );
+  const carriedMembers = new Set<UserId>();
+  let carriedTotal = BigInt(0);
+  for (const { memberId, amount } of carried) {
+    requireKnownMember(memberIds, memberId);
+    if (carriedMembers.has(memberId)) {
+      throw new DomainError("INVALID_EXPENSE_LEDGER_ENTRY", "A carried expense balance references the same member twice.");
+    }
+    carriedMembers.add(memberId);
+    carriedTotal += amount;
+    working.set(memberId, amount);
+  }
+  if (carriedTotal !== BigInt(0)) {
+    throw new DomainError("BALANCE_SHEET_NOT_ZERO_SUM", "Carried expense balances must sum exactly to zero.");
+  }
 
   for (const expense of expenses) {
     expenseId(expense.expenseId);
@@ -74,19 +106,7 @@ export function calculateHouseholdBalances(
     );
     assertCompleteAllocation(expense.amount, participantIds, expense.allocations);
 
-    if (expense.deleted) continue;
-
-    working.set(
-      expense.payerId,
-      (working.get(expense.payerId) ?? BigInt(0)) + BigInt(expense.amount),
-    );
-    for (const allocation of expense.allocations) {
-      working.set(
-        allocation.participantId,
-        (working.get(allocation.participantId) ?? BigInt(0)) -
-          BigInt(allocation.share),
-      );
-    }
+    applyExpense(working, expense);
   }
 
   for (const settlement of settlements) {

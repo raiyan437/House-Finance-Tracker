@@ -14,7 +14,7 @@ function groupBangladeshDigits(value: string): string {
   return `${groups.join(",")},${finalGroup}`;
 }
 
-export function formatBdt(value: Poisha): string {
+export function formatBdt(value: Poisha | bigint): string {
   const exactValue = BigInt(value);
   const isNegative = exactValue < BigInt(0);
   const absoluteValue = isNegative ? -exactValue : exactValue;

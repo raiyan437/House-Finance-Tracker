@@ -1,5 +1,54 @@
 # Active Implementation Plan
 
+## Approved Appwrite Personal and retention rollout — 2026-12-06
+
+The owner explicitly requests production deployment of Personal, ten-row Household
+pagination, three-month Household and Personal retention, hard deletion of expired
+expense details, and exact carry-forward of unpaid balances. The owner also chose to
+delete existing external backup snapshots older than the cutoff. Execute the provider
+work in [P5 of the Personal tracker plan](PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md#p5--appwrite-provider-and-production-rollout) sequentially.
+
+Local candidate verification passes: 975 tests across 121 files, TypeScript, ESLint,
+and the Appwrite-composition production build. The read-only Appwrite plan confirms the
+live Schema V10 database has no drift; the approved V11 plan adds three tables and
+advances metadata. No changes were applied. The maintenance worker and authenticated
+request trigger are implemented locally, including bounded purging of expired linked
+details/files and exact Household carry-forward. Personal Appwrite writes persist
+command outcomes atomically, and balances and financial commands include carried rows.
+
+The CI-aligned critical browser set passed 197/197 across Chromium, Firefox, and WebKit
+with two workers and no retries. The workflow now includes Personal. `npm audit
+--audit-level=high` reports zero vulnerabilities. The V11 schema and Function remain
+unapplied, and no production Appwrite flow has completed acceptance.
+
+No Appwrite schema, database row, receipt file, permission, Function, or Site has been
+changed in this phase. The owner reports deleting all old snapshots, and the local
+backup directory is verified empty. The existing key receives 401
+`general_unauthorized_scope` for usage. On 2026-12-06, the owner explicitly instructed
+us to proceed despite this unavailable project metric. The Free plan remains selected
+and no paid upgrade will be enabled. Actual quota headroom is unverified, not passed;
+Appwrite documents that reaching a Free resource limit freezes the project until the
+period resets. The local preview at `http://127.0.0.1:3000/personal` returned HTTP 200
+after the Appwrite-composition build.
+
+## Approved local revision — Three-month expense retention and carried balances, 2026-12-05
+
+The owner approved ten rows per page on Household Expenses and permanent expiration of older Household and Personal expenses. They explicitly chose to carry unpaid household balances forward. Execute [P4 of the Personal tracker plan](PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md#p4--permanent-local-expense-retention-and-carried-balances) locally. Provider migration, deployed cleanup, and existing backup expiry are separate work.
+
+P4 is complete in the local preview. The verified IndexedDB V9 purge preserves exact household balances and settlement actions and removes expired expense details and local dependent records. All 962 Vitest tests and ten targeted Playwright cases passed. Three additional cross-browser replays confirmed permanent deletion in native IndexedDB and the ten-row Household pagination.
+
+## Approved local revision — Personal expense date window and pagination, 2026-12-05
+
+The owner approved planning and local implementation of the [Personal date-window and pagination revision](PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md#p3--date-window-retention-and-pagination-revision). Scope includes the Personal view, owner-private expense expiration, date validation, and checks. The shared ledger still follows its frozen history and settlement rules.
+
+P3 is complete in the local preview. All 960 Vitest tests and nine Personal Playwright cases passed. ESLint, TypeScript, and the local-composition build passed.
+
+## Approved local implementation — Personal expense tracker, 2026-12-05
+
+The owner approved a detailed plan followed by local implementation and a running preview. Execute [P0–P2 of the Personal expense tracker plan](PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md) in order. Approval covers account-private salary and text-only expenses, a view of recorded household shares, and product navigation. The plan's Appwrite phase is proposed for later approval.
+
+P0–P2 are complete. The local preview serves `/personal` on port 3000. The acceptance record covers owner isolation, expense and salary persistence, the IndexedDB V8 upgrade, cross-browser navigation, and the Appwrite composition gate.
+
 ## Approved implementation and production release — Appwrite Multiple Expense, 2026-12-05
 
 The owner chose to add Appwrite persistence and then release the approved updates to production. Implement the same Multiple Expense source on the existing parent Expense row using an optional `manualSourceJson` mediumtext column in additive Schema V10. Keep the source, exact parent amount and allocations in one row write. A missing field remains an ordinary Single Expense. This authorizes the required additive production schema change and code release, but no rewrite or deletion of existing user records, permissions, maintenance changes, or paid service.
@@ -15,8 +64,11 @@ No remote operation occurs until the additive migration plan is reviewed locally
 - Local provider/domain implementation is complete. Appwrite stores the source on its one parent Expense row, maps it strictly, rejects source JSON over the mediumtext limit before a write, and fails closed on over-limit reads. The source remains part of financial intent and the existing membership, idempotency, revision, former-member and confirmed-settlement guards.
 - Production schema migration is complete: the reviewed plan added only optional `expenses.manualSourceJson` and advanced metadata V9 to V10. The follow-up plan reports all 16 tables complete, zero drift/errors and no pending operation.
 - The read-only before/after inventory preserved all table row counts. Fifteen non-schema tables and the Expense rows match by SHA-256 after excluding only the new optional field; the one schema metadata row has the expected V10/version timestamp change. Maintenance settings and deployment identity match. Direct Storage file listing was denied by the existing key's missing `files.read` scope; the Receipt metadata table (12 rows) and Profile/avatar pointers match. No credential scope was widened.
-- Local checks pass: 956 Vitest tests, TypeScript, ESLint, production build, zero-vulnerability npm audit, and 51 Appwrite-composition session-resilience browser cases. The Multiple Expense create/edit/detail/lock workflow passed in Chromium, Firefox and WebKit. The first 188-case local critical run found a 320 px mode-toggle overflow (fixed and replayed successfully in all three browsers) and one WebKit onboarding timeout (isolated replay passed). The hosted candidate checks remain a release gate.
-- Current phase status: implementation and schema migration complete; code release and anonymous/read-only production acceptance remain in progress.
+- Local checks pass: 956 Vitest tests, TypeScript, ESLint, production build, zero-vulnerability npm audit, and 51 Appwrite-composition session-resilience browser cases. The Multiple Expense create/edit/detail/lock workflow passed in Chromium, Firefox and WebKit. The first 188-case local critical run found a 320 px mode-toggle overflow (fixed and replayed successfully in all three browsers) and one WebKit onboarding timeout (isolated replay passed). Hosted exact-head CI then passed all 188 critical journeys without retries.
+- Production release is complete. Candidate `559ad73` was merged through [PR #5](https://github.com/raiyan437/House-Finance-Tracker/pull/5) as `293dc09a0c5ce2c744469262203c60a980b5ccc6`; the merge tree exactly matches the tested candidate tree. [PR CI run #62](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/47539555977) passed all jobs: 956 tests/118 files, lint, types, production build, zero-vulnerability audit, whitespace check, 51 Appwrite session-resilience cases, and all 188 critical cross-browser journeys.
+- The public Appwrite origin now serves deployment `6b1438a3922a45087765`. Live Signup returns HTTP 200 and contains Display Name; the protected `/api/app/bootstrap` probe returns HTTP 401 with `Cache-Control: no-store`. The additive Schema V10 migration remains the sole provider schema/data operation. Existing table counts and row digests matched around that migration; no authenticated production financial/Auth mutation was run.
+- The existing operator credential cannot read Appwrite Site metadata, and Storage `files.list` remains denied for missing `files.read`. Public deployment headers and live route probes confirm activation; no credential scope was widened. Receipt metadata and Profile/avatar pointers remained unchanged in the schema-migration inventory. No maintenance setting or application permission changed.
+- The local IndexedDB preview remains available at `http://127.0.0.1:3000`. The separate main-push CI run checks the same source tree as the exact-head PR run; its critical browser job remains active during this closeout. Documentation closeout is updated locally without triggering a second Site build.
 
 ## Completed authorized local refinement — Add Expense names, 2026-12-05
 
