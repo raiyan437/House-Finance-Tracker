@@ -31,6 +31,15 @@ beforeEach(() => {
 });
 
 describe("Appwrite Personal ledger", () => {
+  it("rejects a local-only Card ID at the Appwrite command boundary", () => {
+    const payload = {
+      name: "Lunch", date: "2026-12-05", amount: "12.50", commandId: "local-card-id",
+      selectedCardId: "card-0c48e757-ae10-4dc1-b1c1-2ef2c962005e",
+    };
+    expect(personalExpenseCreateInput.safeParse(payload).success).toBe(false);
+    expect(personalExpenseEditInput.safeParse({ ...payload, id: "pe_lunch", revision: 1 }).success).toBe(false);
+  });
+
   it("projects trusted command fields, validates Card ownership, and preserves the historical snapshot", async () => {
     const peer = userId("u_peer");
     const row = { $id: "c_owner", ownerId: OWNER, name: "Private transit card", design: "red", type: "credit", status: "active", version: 1, createdAt: NOW, updatedAt: NOW };

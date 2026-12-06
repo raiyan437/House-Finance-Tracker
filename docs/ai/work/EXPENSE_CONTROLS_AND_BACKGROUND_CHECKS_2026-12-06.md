@@ -26,6 +26,7 @@ The local browser journey exposed a pre-existing command mismatch for a Leader d
 
 ## Local verification
 
+- Personal Card follow-up. The browser reproduced the 36-character validation error with a Card created through My Cards. The shared form now validates opaque Card IDs and Appwrite still rejects identifiers outside its supported row-ID format. The regression covers create, reload, edit and account switching with the actual locally generated Card ID.
 - All 986 tests across 121 files passed, along with the Appwrite package build, TypeScript, ESLint and whitespace checks. The Appwrite command fixture checks verified leadership transfer, the new Leader's deletion of a card-paid expense, preservation of the original owner's Card snapshot, and Personal create/edit/replay with owner-scoped Cards.
 - The Appwrite browser build passed 57 checks across Chromium, Firefox and WebKit with intercepted API responses. The first run identified two fixture assertions to correct before the clean replay. Personal passed all nine local browser cases across the same engines. The first local Chromium run timed out while loading the cold development server. Warmed browser runs exposed the card-paid delete bug and confirmed the fix, including rejection of a deletion after settlement confirmation.
 - The local preview serves [Personal](http://127.0.0.1:3100/personal) and Household Expenses. Live Appwrite schema application and signed-in acceptance remain part of an authorized release.

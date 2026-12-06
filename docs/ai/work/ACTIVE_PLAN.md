@@ -4,6 +4,8 @@
 
 The owner requests [U1–U3](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md) for Leader-only Household expense deletion, Personal expense Card selection and unexpected page reloads. Execute the phases in order on the local retention candidate. Production, remote Git and Appwrite schema application remain held.
 
+The owner reported that Personal rejects a Card created in the local preview. Complete the U2 follow-up by validating opaque Card IDs in the shared form and provider row IDs at the Appwrite request boundary. Verify by creating a Card through My Cards and using it in a Personal expense.
+
 ## Approved local Appwrite Free retention repair — 2026-12-06
 
 The owner requests a concrete plan and local repair of the retention, balance, and build issues identified in the read-only production review. Execute R1 and R2 of the [repair plan](APPWRITE_FREE_RETENTION_REPAIR_2026-12-06.md). R3 is a proposed release procedure that requires separate authorization. The frozen expense windows and carry policy apply.

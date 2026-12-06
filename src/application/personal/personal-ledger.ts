@@ -28,7 +28,7 @@ export const personalExpenseForm = z.strictObject({
     (amount) => validInput(() => positivePoisha(parseBdtToPoisha(amount))),
     "Enter an amount above zero with up to two decimal places.",
   ),
-  selectedCardId: z.string().min(1).max(36).regex(/^[A-Za-z0-9._-]+$/).nullable().optional(),
+  selectedCardId: z.string().refine((id) => validInput(() => cardId(id)), "Choose a valid card.").nullable().optional(),
 });
 
 export const salaryForm = z.strictObject({

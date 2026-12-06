@@ -5,6 +5,15 @@ test("Personal combines the saved household share with private records across re
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
 
+  await page.goto("/cards");
+  await page.getByRole("button", { name: "Add Card" }).first().click();
+  const cardDialog = page.getByRole("dialog", { name: "Add Card" });
+  await cardDialog.getByLabel("Card Name").fill("Travel Card");
+  await cardDialog.getByRole("radio", { name: "Credit" }).click();
+  await cardDialog.getByRole("radio", { name: "Red", exact: true }).click();
+  await cardDialog.getByRole("button", { name: "Add Card" }).click();
+  await expect(page.getByRole("list", { name: "Your active Cards" }).getByText("Travel Card", { exact: true })).toBeVisible();
+
   await page.goto("/expenses/new");
   await page.getByRole("button", { name: "Multiple Expense" }).click();
   await page.getByLabel("Expense Name").fill("Shared grocery run");
@@ -49,21 +58,27 @@ test("Personal combines the saved household share with private records across re
   await expect(addDialog.getByText("Loading your cards…")).toHaveCount(0);
   await addDialog.getByRole("combobox", { name: "Card used" }).click();
   await expect(page.getByRole("option", { name: "John Credit", exact: false })).toHaveCount(0);
-  await page.getByRole("option", { name: "Daily Debit · Debit" }).click();
+  await page.getByRole("option", { name: "Travel Card · Credit" }).click();
   await addDialog.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByText("৳937.67", { exact: true })).toBeVisible();
 
   await page.reload();
   await expect(privateExpenses.getByText("Private transit", { exact: true })).toBeVisible();
-  await expect(privateExpenses.getByText("Daily Debit · Debit", { exact: true })).toBeVisible();
+  await expect(privateExpenses.getByText("Travel Card · Credit", { exact: true })).toBeVisible();
   await expect(page.getByText("৳1,000.01", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Edit Private transit" }).click();
+  const editDialog = page.getByRole("dialog", { name: "Edit personal expense" });
+  await expect(editDialog.getByRole("combobox", { name: "Card used" })).toHaveText("Travel Card · Credit");
+  await editDialog.getByLabel("Amount (BDT)").fill("15.34");
+  await editDialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByText("৳934.67", { exact: true })).toBeVisible();
   await expect(header.locator('.journey-glass-ink-item').filter({ hasText: "Personal" })).toHaveCount(1);
   await expect(sidebar.locator('.journey-glass-ink-item .lucide-wallet')).toHaveCount(1);
   await page.getByTestId("development-tools-trigger").click();
   await page.getByTestId("development-identity-user-john").click();
   await expect(sharedEntry).toContainText("Your share ৳30.00");
   await expect(privateExpenses.getByText("Private transit", { exact: true })).toHaveCount(0);
-  await expect(privateExpenses.getByText("Daily Debit · Debit", { exact: true })).toHaveCount(0);
+  await expect(privateExpenses.getByText("Travel Card · Credit", { exact: true })).toHaveCount(0);
   await expect(page.getByText("৳1,000.01", { exact: true })).toHaveCount(0);
   await page.getByTestId("development-tools-trigger").click();
   await page.getByTestId("development-identity-user-alex").click();

@@ -4,6 +4,7 @@
 
 - A background session check can blank the visible route without a browser navigation. Keep data and focus mounted, retain the command gate, and reuse the ready state when a successful check returns the same bootstrap data.
 - Before using a transaction read to authorize an action or decide whether a Card is referenced, stage the coordination guard shared by competing writes. Strip transport metadata before passing validated intent to strict application schemas, and construct request targets from explicit ID and revision fields.
+- Keep provider row-ID constraints at the provider boundary. A short seeded identifier can mask a form-validation defect, so exercise references to records created through the normal runtime in browser tests.
 
 ## 2026-12-06 — Expense cleanup on Appwrite
 
