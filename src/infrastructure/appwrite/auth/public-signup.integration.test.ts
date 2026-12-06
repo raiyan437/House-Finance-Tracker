@@ -8,8 +8,6 @@ import { GET as restore } from "@/app/api/session/route";
 import { GET as bootstrap } from "@/app/api/app/bootstrap/route";
 import { GET as householdMembers } from "@/app/api/app/household-members/route";
 import { InMemoryTablesReader } from "../reads/in-memory-tables-reader.helper";
-import { guardRowId } from "../ids";
-import { retainedExpenseDateCutoff } from "../../../../functions/maintenance/src/main.js";
 import * as clients from "./clients.server";
 
 const requestSession = vi.hoisted(() => ({ secret: "" }));
@@ -42,15 +40,6 @@ it("connects public signup, verification, and login through the actual routes ev
   const secret = "test-provider-session";
   const token = "test-verification-token";
   const storedRows = new Map<string, Record<string, unknown>>();
-  const retentionKey = "maintenance:cursor:expense-cutoff";
-  const retentionId = guardRowId(retentionKey);
-  storedRows.set(retentionId, {
-    $id: retentionId,
-    logicalKey: retentionKey,
-    ownerValue: retainedExpenseDateCutoff(new Date()),
-    counter: 1,
-    version: 1,
-  });
   const reader = new InMemoryTablesReader();
   const instant = "2026-11-17T00:00:00Z";
   const membership = { status: "active", joinedAt: instant, statusChangedAt: instant, version: 1 };

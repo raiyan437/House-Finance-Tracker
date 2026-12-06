@@ -1,5 +1,11 @@
 # AI Lessons
 
+## 2026-12-06 — Expense cleanup on Appwrite
+
+- A destructive scan cannot resume from a row it just deleted. Use an ordered ID value or re-read the first matching page. Keep test doubles strict about missing Appwrite cursor rows and check for remaining eligible rows before recording completion.
+- Keep the visible expense window separate from the financial ledger. Include unpurged contributions until they move to carry in the same commit. Enclose the expense and carry queries with the household financial guard revision, and stage that guard before reading for decisions that write.
+- Measure the organization storage allowance before creating a deployment. A monthly reset does not remove stored build files. When the Free builder repeats a typecheck that already passed in CI, use the explicit packaging command only after CI passes on the source being deployed.
+
 ## 2026-12-05 — Signup profile initialization
 
 - Save the validated signup name in the account creation operation. The first verified login, restore, or product request can then initialize a missing Profile after any earlier session or email delivery failure. Scope the seed to new app registrations and keep the existing Profile authoritative once it exists.

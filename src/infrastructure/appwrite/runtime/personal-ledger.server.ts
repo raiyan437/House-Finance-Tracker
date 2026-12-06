@@ -7,6 +7,7 @@ import { daysInCalendarMonth, type CalendarMonth } from "@/application/analytics
 import { ApplicationError } from "@/application/errors/application-error";
 import type { ExpenseRepository, HouseholdRepository, MembershipRepository } from "@/application/repositories";
 import type { PersonalExpenseFields, PersonalExpenseTarget, PersonalLedgerRepository, PersonalMonthSource } from "@/application/personal/personal-ledger";
+import { personalMonthInWindow } from "@/application/personal/personal-ledger";
 import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import { expenseDate, type ExpenseDate } from "@/domain/dates/expense-date";
 import { poishaFromBigInt, positivePoisha, type Poisha } from "@/domain/money/poisha";
@@ -128,64 +129,9 @@ export class AppwritePersonalLedger implements PersonalLedgerRepository {
     });
   }
 
-  async expireExpenses(ownerId: UserId, cutoff: ExpenseDate): Promise<void> {
-    assertSameOwner(ownerId, this.actorId);
-    let after: string | undefined;
-    let processed = 0;
-    for (;;) {
-      const queries = [Query.equal("ownerId", String(ownerId)), Query.lessThan("expenseDate", cutoff), Query.orderAsc("$id"), Query.limit(PAGE_SIZE)];
-      const page = await this.tables.listRows({
-        databaseId: "hft",
-        tableId: PERSONAL_EXPENSES,
-        queries: after ? [...queries, Query.cursorAfter(after)] : queries,
-      });
-      if (page.rows.length === 0) return;
-      for (const candidate of page.rows) await this.expireOne(ownerId, String(candidate.$id), cutoff);
-      processed += page.rows.length;
-      if (processed > MAX_PRIVATE_ROWS) {
-        throw new ApplicationError("PERSISTENCE_FAILURE", "Personal expense retention exceeded its safe batch limit.");
-      }
-      after = String(page.rows.at(-1)?.$id ?? "");
-      if (page.rows.length < PAGE_SIZE) return;
-    }
-  }
-
-  private async expireOne(ownerId: UserId, expenseId: string, cutoff: ExpenseDate): Promise<void> {
-    let outcomeCursor: string | undefined;
-    for (;;) {
-      // Leave one write slot for the expense row when this is the final page.
-      const queries = [Query.equal("resourceId", expenseId), Query.orderAsc("$id"), Query.limit(99)];
-      const page = await this.tables.listRows({
-        databaseId: "hft",
-        tableId: COMMAND_OUTCOMES,
-        queries: outcomeCursor ? [...queries, Query.cursorAfter(outcomeCursor)] : queries,
-      });
-      const finalOutcomePage = page.rows.length < 99;
-      const stillExpired = await runCommandTransaction(this.tables, async ({ tx }) => {
-        const current = await this.getRow(PERSONAL_EXPENSES, expenseId, tx.id);
-        if (!current || current.ownerId !== String(ownerId) || String(current.expenseDate) >= cutoff) return false;
-        for (const outcome of page.rows) {
-          const locked = await this.getRow(COMMAND_OUTCOMES, String(outcome.$id), tx.id);
-          if (!locked || String(locked.resourceId) !== expenseId) continue;
-          tx.recordStagedOperation();
-          await this.tables.deleteRow({ databaseId: "hft", tableId: COMMAND_OUTCOMES, rowId: String(outcome.$id), transactionId: tx.id });
-        }
-        if (finalOutcomePage) {
-          tx.recordStagedOperation();
-          await this.tables.deleteRow({ databaseId: "hft", tableId: PERSONAL_EXPENSES, rowId: expenseId, transactionId: tx.id });
-        }
-        return true;
-      });
-      if (!stillExpired || finalOutcomePage) return;
-      outcomeCursor = String(page.rows.at(-1)?.$id ?? "");
-    }
-  }
-
   async saveSalary(ownerId: UserId, month: CalendarMonth, amount: Poisha | null, revision: number, now: IsoInstant, command?: CommandId): Promise<void> {
     assertSameOwner(ownerId, this.actorId);
-    const currentMonth = now.slice(0, 7);
-    const earliestMonth = expenseDateWindowAt(now).earliestAllowedDate.slice(0, 7);
-    if (month < earliestMonth || month > currentMonth) {
+    if (!personalMonthInWindow(month, expenseDateWindowAt(now))) {
       throw new ApplicationError("INVALID_INPUT", "Personal is available for the current month and the previous two months.");
     }
     const rowId = salaryRowId(ownerId, month);

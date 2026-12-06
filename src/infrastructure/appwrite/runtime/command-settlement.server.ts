@@ -31,6 +31,8 @@ export class AppwriteSettlementCommands implements Pick<AtomicApplicationPersist
           throw new ApplicationError("CONFLICT", "Settlement already exists.");
         }
         await this.context.getAliveHousehold(tables, String(settlement.householdId));
+        const guards = new CommandGuardEngine(tablesDB, tx, settlement.createdAt);
+        await guards.touch("financial", String(settlement.householdId));
         const context = await this.context.financialContext(tables, String(settlement.householdId));
         const actorMembership = context.memberships.find((membership) =>
           membership.userId === settlement.senderId && membership.status === "active");
@@ -58,8 +60,6 @@ export class AppwriteSettlementCommands implements Pick<AtomicApplicationPersist
           throw new ApplicationError("CONFLICT", "Settlement intent or audit metadata is inconsistent.");
         }
         const pairKey = settlementPairKey(settlement.householdId, settlement.senderId, settlement.receiverId);
-        const guards = new CommandGuardEngine(tablesDB, tx, settlement.createdAt);
-        await guards.touch("financial", String(settlement.householdId));
         await guards.acquire("pending-settlement", pairKey, String(settlement.settlementId));
         await tablesDB.createRow({
           databaseId: "hft",
@@ -104,16 +104,18 @@ async transitionSettlement(input: Parameters<AtomicApplicationPersistence["trans
         const raw = await tables.getRow(TABLE.settlements, String(proposed.settlementId));
         const current = raw ? mapSettlement(raw) : undefined;
         if (!current) throw new ApplicationError("NOT_FOUND", "Settlement not found.");
+        if (proposed.status === "pending" || !proposed.resolvedAt) {
+          throw new ApplicationError("CONFLICT", "Settlement transition is inconsistent.");
+        }
         await this.context.getAliveHousehold(tables, String(current.householdId));
+        const guards = new CommandGuardEngine(tablesDB, tx, proposed.resolvedAt);
+        await guards.touch("financial", String(current.householdId));
         const context = await this.context.financialContext(tables, String(current.householdId));
         if (!context.memberships.some((membership) => membership.userId === actorId && membership.status === "active")) {
           throw new ApplicationError("NOT_FOUND", "Settlement not found.");
         }
         if (current.status !== input.expectedStatus || input.expectedStatus !== "pending") {
           throw new ApplicationError("CONFLICT", "Settlement is no longer Pending.");
-        }
-        if (proposed.status === "pending" || !proposed.resolvedAt) {
-          throw new ApplicationError("CONFLICT", "Settlement transition is inconsistent.");
         }
         const authoritative = proposed.status === "confirmed"
           ? confirmSettlement(current, actorId, proposed.resolvedAt)
@@ -133,8 +135,6 @@ async transitionSettlement(input: Parameters<AtomicApplicationPersistence["trans
           throw new ApplicationError("CONFLICT", "Settlement transition metadata is inconsistent.");
         }
         const pairKey = settlementPairKey(current.householdId, current.senderId, current.receiverId);
-        const guards = new CommandGuardEngine(tablesDB, tx, proposed.resolvedAt);
-        await guards.touch("financial", String(current.householdId));
         await guards.release("pending-settlement", pairKey, String(current.settlementId));
         await tablesDB.updateRow({
           databaseId: "hft",

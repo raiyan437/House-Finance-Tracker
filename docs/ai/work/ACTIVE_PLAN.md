@@ -1,5 +1,11 @@
 # Active Implementation Plan
 
+## Approved local Appwrite Free retention repair — 2026-12-06
+
+The owner requests a concrete plan and local repair of the retention, balance, and build issues identified in the read-only production review. Execute R1 and R2 of the [repair plan](APPWRITE_FREE_RETENTION_REPAIR_2026-12-06.md). R3 is a proposed release procedure that requires separate authorization. The frozen expense windows and carry policy apply.
+
+The owner subsequently requests a fresh readiness review, local fixes for any release blockers, and a complete deployment checklist. The first scheduled run failed on one historical Receipt file ID, before deleting any expired household rows. R1 now includes that strict compatibility path. R2 includes the locked Function dependency install, separate staging and activation, the single-worker Appwrite build, and the same packaging command in the session CI job. Keep the candidate and any Git commit local. No push, Appwrite build, activation, retention run, or configuration change is authorized.
+
 ## Approved Appwrite Personal and retention rollout — 2026-12-06
 
 The owner explicitly requests production deployment of Personal, ten-row Household
@@ -8,28 +14,28 @@ expense details, and exact carry-forward of unpaid balances. The owner also chos
 delete existing external backup snapshots older than the cutoff. Execute the provider
 work in [P5 of the Personal tracker plan](PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md#p5--appwrite-provider-and-production-rollout) sequentially.
 
-Local candidate verification passes: 975 tests across 121 files, TypeScript, ESLint,
-and the Appwrite-composition production build. The read-only Appwrite plan confirms the
-live Schema V10 database has no drift; the approved V11 plan adds three tables and
-advances metadata. No changes were applied. The maintenance worker and authenticated
-request trigger are implemented locally, including bounded purging of expired linked
-details/files and exact Household carry-forward. Personal Appwrite writes persist
-command outcomes atomically, and balances and financial commands include carried rows.
+Local candidate verification passed: 975 tests across 121 files, TypeScript, ESLint,
+the Appwrite-composition production build, and 197/197 cross-browser critical journeys.
+PR #6 merged as `1b25b25658a30cda7970b9e90ee71bba146afcd4`; main CI run #47565428098
+passed all three jobs. Schema V11 is applied and the production planner reports zero
+drift and errors. Active Site deployment `6b146f7b1067e7f4bc72` serves `/personal`
+with HTTP 200; the anonymous Personal API is HTTP 401. The ready preview artifact was
+activated because two builds of the same merge tree hit the Appwrite TypeScript memory
+limit.
 
-The CI-aligned critical browser set passed 197/197 across Chromium, Firefox, and WebKit
-with two workers and no retries. The workflow now includes Personal. `npm audit
---audit-level=high` reports zero vulnerabilities. The V11 schema and Function remain
-unapplied, and no production Appwrite flow has completed acceptance.
+Maintenance deployment `6b1478e4906e091e1bba` is active, enabled, and configured for
+the Free-compatible 60-minute interval. The first complete retention pass remains
+unverified: the aggregate expense-cutoff marker was absent less than ten minutes after
+activation. Existing keys cannot read or create Function executions, and permissions
+were not widened. The scheduled worker will run automatically. Keep the project on
+Free; project quota headroom remains unverified under the owner's waiver.
 
-No Appwrite schema, database row, receipt file, permission, Function, or Site has been
-changed in this phase. The owner reports deleting all old snapshots, and the local
-backup directory is verified empty. The existing key receives 401
-`general_unauthorized_scope` for usage. On 2026-12-06, the owner explicitly instructed
-us to proceed despite this unavailable project metric. The Free plan remains selected
-and no paid upgrade will be enabled. Actual quota headroom is unverified, not passed;
-Appwrite documents that reaching a Free resource limit freezes the project until the
-period resets. The local preview at `http://127.0.0.1:3000/personal` returned HTTP 200
-after the Appwrite-composition build.
+The production auth cap blocks a temporary test identity: six users already exist,
+only three are allowlisted, and the approved cap is four. No real user or financial
+row was modified for acceptance. Cross-account authenticated acceptance and a real
+balance comparison remain pending. The old backup snapshots have been deleted as the
+owner confirmed. The local `APP_COMPOSITION=local` preview is running at
+`http://127.0.0.1:3000/personal` and returns HTTP 200.
 
 ## Approved local revision — Three-month expense retention and carried balances, 2026-12-05
 

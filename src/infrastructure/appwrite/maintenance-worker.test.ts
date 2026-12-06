@@ -1,8 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { TablesDB } from "node-appwrite";
 import { createInMemoryTablesDB, InMemoryTablesReader } from "./reads/in-memory-tables-reader.helper";
 import { guardRowId, membershipRowId } from "./ids";
 import { retainedExpenseDateCutoff, runMaintenance } from "../../../functions/maintenance/src/main.js";
+import { createAppwriteReadRepositories } from "./reads/read-repositories.server";
+import { financialContext } from "@/application/services/service-context";
+import { householdId, userId } from "@/domain/shared/identifiers";
+import { isoInstant } from "@/domain/shared/instant";
 
 const NOW = new Date("2026-08-27T12:00:00.000Z");
 
@@ -70,6 +74,15 @@ function instrumentedTables(reader: InMemoryTablesReader): { tables: TablesDB; c
   const counts = new Map<string, number>();
   const committedOperationCounts: number[] = [];
   const wrapped = { ...base } as Record<string, (...args: never[]) => unknown>;
+  wrapped.listRows = (async (input: { tableId: string; queries?: string[] }) => {
+    for (const serialized of input.queries ?? []) {
+      const query = JSON.parse(serialized);
+      if (query.method === "cursorAfter" && !await reader.getRow(input.tableId, query.values[0])) {
+        throw Object.assign(new Error("Missing pagination row"), { code: 400, type: "general_cursor_not_found" });
+      }
+    }
+    return base.listRows!(input as never);
+  }) as never;
   for (const method of ["createRow", "updateRow", "deleteRow"]) {
     wrapped[method] = (async (input: { transactionId?: string }) => {
       if (input.transactionId) counts.set(input.transactionId, (counts.get(input.transactionId) ?? 0) + 1);
@@ -104,6 +117,13 @@ function expiredHouseholdExpense(overrides: Record<string, unknown> = {}) {
     payerId: "u_creator", allocationsJson: JSON.stringify([{ participantId: "u_member", sharePoisha: 1000 }]),
     deletedAt: null, createdAt: "2026-05-31T12:00:00.000Z", ...overrides,
   };
+}
+
+function readableExpense(overrides: Record<string, unknown>) {
+  return expiredHouseholdExpense({
+    name: "Local expense", splitMethod: "amount", paymentMethod: "cash", paymentRefJson: "{}",
+    revision: 1, updatedAt: NOW.toISOString(), createdBy: "u_creator", ...overrides,
+  });
 }
 
 function seedExpiredHousehold(reader: InMemoryTablesReader) {
@@ -143,6 +163,121 @@ function seedExpiredHousehold(reader: InMemoryTablesReader) {
 }
 
 describe("bounded Appwrite maintenance worker", () => {
+  it("drains two batches and preserves exact balances and visible history at each checkpoint", async () => {
+    const reader = new InMemoryTablesReader();
+    seedBase(reader);
+    seedExpiredHousehold(reader);
+    const household = householdId("h_house");
+    const retained = readableExpense({ $id: "e_retained", expenseDate: "2026-06-01" });
+    reader.seed("expenses", [
+      ...Array.from({ length: 26 }, (_, index) => readableExpense({ $id: `e_${String(index).padStart(2, "0")}` })),
+      readableExpense({ $id: "e_05_deleted", deletedAt: NOW.toISOString(), deletedByUserId: "u_creator" }),
+      retained,
+    ]);
+    reader.seed("personal_expenses", Array.from({ length: 26 }, (_, index) => ({
+      $id: `p_${String(index).padStart(2, "0")}`, ownerId: "u_creator", expenseDate: "2026-05-30",
+    })));
+    reader.seed("command_outcomes", Array.from({ length: 100 }, (_, index) => ({
+      $id: `out_${String(index).padStart(3, "0")}`, resourceId: "p_00",
+    })));
+    reader.seed("settlements", [{
+      $id: "s_keep", householdId: "h_house", senderId: "u_member", receiverId: "u_creator",
+      amountPoisha: 250, originalAmountPoisha: 250, status: "confirmed",
+      pairKey: '["h_house","u_creator","u_member"]', recommendationDigest: "fixture",
+      createdAt: "2026-08-01T00:00:00.000Z", resolvedAt: "2026-08-02T00:00:00.000Z",
+    }]);
+    const repositories = createAppwriteReadRepositories(reader, userId("u_creator"), "fixture@example.test", {
+      now: () => isoInstant(NOW.toISOString()),
+    });
+    const sheet = async () => {
+      const snapshot = await financialContext(repositories, household);
+      expect(snapshot.expenses.map((expense) => expense.expenseId)).toEqual(["e_retained"]);
+      expect(snapshot.settlements).toHaveLength(1);
+      return snapshot.sheet;
+    };
+    const before = await sheet();
+    expect(before.balances.find((entry) => entry.memberId === "u_creator")?.balance).toBe(26950);
+    expect(await repositories.expenses.getById("e_00" as never)).toBeUndefined();
+    const { tables, committedOperationCounts } = instrumentedTables(reader);
+    const storage = new MaintenanceStorage();
+    await expect(runMaintenance({ tables, storage, now: NOW })).resolves.toMatchObject({
+      householdExpenses: 25, personalExpenses: 25, expenseCleanupComplete: false,
+    });
+    expect(await sheet()).toEqual(before);
+    expect(reader.table("command_outcomes")).toEqual([]);
+
+    await expect(runMaintenance({ tables, storage, now: NOW })).resolves.toMatchObject({
+      householdExpenses: 2, personalExpenses: 1, expenseCleanupComplete: true,
+    });
+    expect(await sheet()).toEqual(before);
+    expect(reader.table("expenses").map((row) => row.$id)).toEqual(["e_retained"]);
+    expect(reader.table("personal_expenses")).toEqual([]);
+    expect(await reader.getRow("coordination_guards", guardRowId("maintenance:cursor:expense-cutoff")))
+      .toMatchObject({ ownerValue: "2026-06-01" });
+    await expect(runMaintenance({ tables, storage, now: NOW })).resolves.toMatchObject({
+      householdExpenses: 0, personalExpenses: 0, expenseCleanupComplete: true,
+    });
+    expect(await sheet()).toEqual(before);
+    expect(Math.max(...committedOperationCounts)).toBeLessThanOrEqual(100);
+  });
+
+  it("recovers a deleted Storage cursor and drains more than one page of old notifications", async () => {
+    const reader = new InMemoryTablesReader();
+    seedBase(reader);
+    const orphanKey = "maintenance:cursor:orphans";
+    const legacyKey = "maintenance:cursor:notifications";
+    reader.seed("coordination_guards", [
+      { ...guard(orphanKey, 0), ownerValue: "receipt_missing" },
+      { ...guard(legacyKey, 0), ownerValue: "n_00" },
+    ]);
+    reader.seed("notifications", Array.from({ length: 26 }, (_, index) =>
+      notification(`n_${String(index + 1).padStart(2, "0")}`, "2026-05-01T00:00:00.000Z")));
+    const storage = new MaintenanceStorage();
+    storage.files.set("receipt_old", { $id: "receipt_old", $createdAt: "2026-05-01T00:00:00.000Z" });
+    vi.spyOn(storage, "listFiles").mockImplementation(async (...args: unknown[]) => {
+      const input = args[0] as { queries: string[] };
+      if (input.queries.some((query) => JSON.parse(query).method === "cursorAfter")) {
+        throw Object.assign(new Error("Missing Storage cursor"), { code: 400, type: "general_cursor_not_found" });
+      }
+      return { files: [...storage.files.values()] };
+    });
+    const { tables } = instrumentedTables(reader);
+    await expect(runMaintenance({ tables, storage, now: NOW })).resolves.toMatchObject({ notifications: 25, orphans: 1 });
+    await expect(runMaintenance({ tables, storage, now: NOW })).resolves.toMatchObject({ notifications: 1, orphans: 0 });
+    expect(reader.table("notifications")).toEqual([]);
+  });
+
+  it("retries a ledger read when compaction commits between the expense and carry queries", async () => {
+    const reader = new InMemoryTablesReader();
+    seedBase(reader);
+    seedExpiredHousehold(reader);
+    reader.seed("expenses", [readableExpense({ $id: "e_old" })]);
+    const guardKey = "financial:h_house";
+    const readRows = reader.listRows.bind(reader);
+    let interleaved = false;
+    const rows = vi.spyOn(reader, "listRows").mockImplementation(async (table, queries, tx) => {
+      if (table === "expenses" && !interleaved) {
+        interleaved = true;
+        const stale = await readRows(table, queries, tx);
+        reader.seed("expenses", []);
+        reader.seed("coordination_guards", [{ ...guard(guardKey, 1), version: 2 }]);
+        reader.seed("carried_expense_balances", [
+          { $id: "carry_creator", householdId: "h_house", memberId: "u_creator", amountPoisha: "1200" },
+          { $id: "carry_member", householdId: "h_house", memberId: "u_member", amountPoisha: "-1200" },
+        ]);
+        return stale;
+      }
+      return readRows(table, queries, tx);
+    });
+    const repositories = createAppwriteReadRepositories(reader, userId("u_creator"), "fixture@example.test", {
+      now: () => isoInstant(NOW.toISOString()),
+    });
+    expect(await repositories.expenses.readHouseholdLedger!(householdId("h_house"))).toMatchObject({
+      expenses: [], balanceExpenses: [], carried: [{ amount: BigInt(1200) }, { amount: BigInt(-1200) }],
+    });
+    expect(rows.mock.calls.filter(([table]) => table === "expenses")).toHaveLength(2);
+  });
+
   it("uses the first day of the third retained Dhaka calendar month as the expense cutoff", () => {
     expect(retainedExpenseDateCutoff(new Date("2026-12-06T12:00:00.000Z"))).toBe("2026-10-01");
     expect(retainedExpenseDateCutoff(new Date("2027-01-02T12:00:00.000Z"))).toBe("2026-11-01");
@@ -176,6 +311,44 @@ describe("bounded Appwrite maintenance worker", () => {
     expect(reader.table("notifications")).toEqual([]);
     expect(storage.files.has("receipt_old")).toBe(false);
     expect(Math.max(...committedOperationCounts)).toBeLessThanOrEqual(100);
+  });
+
+  it("finishes expense cleanup when the old receipt uses the pre-avatar file format", async () => {
+    const reader = new InMemoryTablesReader();
+    seedBase(reader);
+    seedExpiredHousehold(reader);
+    const digest = "a".repeat(34);
+    const legacyId = `r_${digest}`;
+    const fileId = `f_${digest}`;
+    reader.seed("receipt_metadata", [
+      receipt(legacyId, "2026-05-31T12:00:00.000Z", { storageFileId: fileId, expenseId: "e_old" }),
+      receipt("r_keep", "2026-08-10T12:00:00.000Z", { expenseId: "e_keep" }),
+    ]);
+    const storage = new MaintenanceStorage();
+    storage.files.set(fileId, { $id: fileId, $createdAt: "2026-05-31T12:00:00.000Z" });
+    storage.files.set("receipt_keep", { $id: "receipt_keep", $createdAt: "2026-08-10T12:00:00.000Z" });
+    const { tables } = instrumentedTables(reader);
+    await expect(runMaintenance({ tables, storage, now: NOW })).resolves.toMatchObject({
+      retention: 1, householdExpenses: 1, expenseCleanupComplete: true,
+    });
+    expect(await reader.getRow("receipt_metadata", legacyId)).toBeUndefined();
+    expect(storage.files.has(fileId)).toBe(false);
+    expect(storage.files.has("receipt_keep")).toBe(true);
+    expect(await reader.getRow("carried_expense_balances", "carry_creator")).toMatchObject({ amountPoisha: "1200" });
+  });
+
+  it("refuses to delete a legacy file when its receipt digest does not match", async () => {
+    const reader = new InMemoryTablesReader();
+    seedBase(reader);
+    const fileId = `f_${"b".repeat(34)}`;
+    reader.seed("receipt_metadata", [
+      receipt(`r_${"a".repeat(34)}`, "2026-05-01T00:00:00.000Z", { storageFileId: fileId }),
+    ]);
+    const storage = new MaintenanceStorage();
+    storage.files.set(fileId, { $id: fileId, $createdAt: "2026-05-01T00:00:00.000Z" });
+    const { tables } = instrumentedTables(reader);
+    await expect(runMaintenance({ tables, storage, now: NOW })).rejects.toThrow("unsupported Storage identifier");
+    expect(storage.files.has(fileId)).toBe(true);
   });
 
   it("resumes Household compaction after a temporary Receipt Storage failure", async () => {
@@ -270,6 +443,29 @@ describe("bounded Appwrite maintenance worker", () => {
     expect(await reader.getRow("personal_salaries", "salary_old")).toBeDefined();
     expect(await reader.getRow("command_outcomes", "out_private")).toBeUndefined();
     expect(await reader.getRow("command_outcomes", "out_other")).toBeDefined();
+  });
+
+  it("preserves a Personal expense moved into the retained window before its delete transaction", async () => {
+    const reader = new InMemoryTablesReader();
+    seedBase(reader);
+    const expense = { $id: "p_moved", ownerId: "u_creator", expenseDate: "2026-05-31" };
+    reader.seed("personal_expenses", [expense]);
+    reader.seed("command_outcomes", [{ $id: "p_outcome", resourceId: expense.$id }]);
+    const { tables } = instrumentedTables(reader);
+    const source = tables as unknown as {
+      getRow(input: { tableId: string; rowId: string; transactionId?: string }): Promise<unknown>;
+    };
+    const getRow = source.getRow.bind(source);
+    vi.spyOn(source, "getRow").mockImplementation((input) => {
+      if (input.tableId === "personal_expenses" && input.rowId === expense.$id && input.transactionId) {
+        reader.seed("personal_expenses", [{ ...expense, expenseDate: "2026-06-01" }]);
+      }
+      return getRow(input);
+    });
+    await expect(runMaintenance({ tables, storage: new MaintenanceStorage(), now: NOW })).resolves
+      .toMatchObject({ personalExpenses: 0, expenseCleanupComplete: true });
+    expect(await reader.getRow("personal_expenses", expense.$id)).toMatchObject({ expenseDate: "2026-06-01" });
+    expect(await reader.getRow("command_outcomes", "p_outcome")).toBeDefined();
   });
   it("expires only content strictly before the Dhaka cutoff and never fabricates an actor", async () => {
     const reader = new InMemoryTablesReader();
@@ -415,7 +611,7 @@ describe("bounded Appwrite maintenance worker", () => {
     storage.files.set("avatar_private", { $id: "avatar_private", $createdAt: "2026-05-01T00:00:00.000Z" });
     const { tables } = instrumentedTables(reader);
 
-    await expect(runMaintenance({ tables, storage, now: NOW })).rejects.toThrow(/non-Receipt Storage resource/);
+    await expect(runMaintenance({ tables, storage, now: NOW })).rejects.toThrow(/unsupported Storage identifier/);
     expect(storage.files.has("avatar_private")).toBe(true);
     expect(await reader.getRow("receipt_metadata", "r_corrupt")).toMatchObject({ contentState: "available" });
   });

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { TablesDB } from "node-appwrite";
 import { commandId, userId } from "@/domain/shared/identifiers";
 import { calendarMonth } from "@/application/analytics/calendar-month";
+import { personalActionsForOwner } from "@/application/personal/personal-ledger";
 import { expenseDate } from "@/domain/dates/expense-date";
 import { positivePoisha } from "@/domain/money/poisha";
 import { isoInstant } from "@/domain/shared/instant";
@@ -14,8 +15,9 @@ const NOW = isoInstant("2026-12-06T06:00:00.000Z");
 let reader: InMemoryTablesReader;
 let tables: TablesDB;
 
-function ledger(): AppwritePersonalLedger {
-  return new AppwritePersonalLedger(tables, OWNER, {} as never, {} as never, {} as never, () => NOW);
+function ledger(actor = OWNER): AppwritePersonalLedger {
+  const memberships = { findActiveByUser: async () => undefined };
+  return new AppwritePersonalLedger(tables, actor, memberships as never, {} as never, {} as never, () => NOW);
 }
 
 beforeEach(() => {
@@ -58,58 +60,36 @@ describe("Appwrite Personal ledger", () => {
     });
   });
 
-  it("rechecks each retention candidate inside its transaction before deleting it", async () => {
-    const expired = {
-      $id: "private-old",
-      ownerId: String(OWNER),
-      expenseDate: "2026-08-31",
-      name: "Old lunch",
-      amountPoisha: "1000",
-      createdAt: "2026-08-31T12:00:00.000Z",
-      updatedAt: "2026-08-31T12:00:00.000Z",
-      revision: 1,
-      deletedAt: null,
-    };
-    reader.seed("personal_expenses", [expired]);
-    reader.seed("command_outcomes", [{
-      $id: "outcome-old", actorId: String(OWNER), commandType: "create-personal-expense",
-      commandId: "personal-create-old", intentDigest: "sha256:old", resourceId: expired.$id, completedAt: expired.createdAt,
-    }]);
-    const mutableTables = tables as unknown as {
-      getRow: (input: { databaseId: string; tableId: string; rowId: string; transactionId?: string }) => Promise<unknown>;
-    };
-    const originalGetRow = mutableTables.getRow.bind(tables);
-    let updatedBetweenPageAndTransaction = false;
-    mutableTables.getRow = async (input) => {
-      if (input.tableId === "personal_expenses" && input.rowId === expired.$id && input.transactionId && !updatedBetweenPageAndTransaction) {
-        updatedBetweenPageAndTransaction = true;
-        Object.assign(reader.table("personal_expenses")[0]!, { expenseDate: "2026-12-01" });
-      }
-      return originalGetRow(input) as Promise<never>;
-    };
-
-    await ledger().expireExpenses(OWNER, expenseDate("2026-10-01"));
-
-    expect(updatedBetweenPageAndTransaction).toBe(true);
-    expect(reader.table("personal_expenses")).toHaveLength(1);
-    expect(reader.table("personal_expenses")[0]?.expenseDate).toBe("2026-12-01");
-    expect(await reader.getRow("command_outcomes", "outcome-old")).toBeDefined();
-  });
-
-  it("removes idempotency outcomes with an expired private expense", async () => {
+  it("keeps provider reads private and leaves stale rows for the hourly worker", async () => {
+    const foreign = userId("u_personal_foreign");
     reader.seed("personal_expenses", [{
-      $id: "private-expired", ownerId: String(OWNER), expenseDate: "2026-09-30", name: "Old lunch",
+      $id: "private-old", ownerId: String(OWNER), expenseDate: "2026-09-30", name: "Old lunch",
       amountPoisha: "1000", revision: 1, createdAt: "2026-09-30T12:00:00.000Z",
       updatedAt: "2026-09-30T12:00:00.000Z", deletedAt: null,
     }]);
-    reader.seed("command_outcomes", [{
-      $id: "outcome-expired", actorId: String(OWNER), commandType: "create-personal-expense",
-      commandId: "personal-create-expired", intentDigest: "sha256:old", resourceId: "private-expired", completedAt: "2026-09-30T12:00:00.000Z",
-    }]);
+    const ownLedger = ledger();
+    const month = calendarMonth("2026-12");
+    const day = expenseDate("2026-12-06");
+    await ownLedger.createExpense(OWNER, { name: "Private transit", date: day, amount: positivePoisha(1234) }, NOW, commandId("private-transit"));
+    await ownLedger.saveSalary(OWNER, month, positivePoisha(100_001), 0, NOW, commandId("private-salary"));
+    const owner = personalActionsForOwner(ownLedger, OWNER, () => NOW);
+    await expect(owner.getMonth(month)).resolves.toMatchObject({
+      salary: { amount: 100_001 }, personalExpenses: [{ name: "Private transit" }],
+    });
+    await expect(owner.getMonth(calendarMonth("2026-09"))).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(ledger(foreign).readMonth(foreign, month, day)).resolves.toMatchObject({
+      salary: undefined, personalExpenses: [],
+    });
+    await expect(ledger(foreign).readMonth(OWNER, month, day)).rejects.toMatchObject({ code: "SESSION_UNAVAILABLE" });
+    expect(await reader.getRow("personal_expenses", "private-old")).toBeDefined();
+  });
 
-    await ledger().expireExpenses(OWNER, expenseDate("2026-10-01"));
-
-    expect(await reader.getRow("personal_expenses", "private-expired")).toBeUndefined();
-    expect(await reader.getRow("command_outcomes", "outcome-expired")).toBeUndefined();
+  it("allows the new salary month as soon as it starts in Dhaka", async () => {
+    const rollover = isoInstant("2026-11-30T18:00:00.000Z");
+    const amount = positivePoisha(100_000);
+    await ledger().saveSalary(OWNER, calendarMonth("2026-12"), amount, 0, rollover, commandId("salary-at-rollover"));
+    expect(reader.table("personal_salaries")).toEqual([expect.objectContaining({ month: "2026-12", amountPoisha: "100000" })]);
+    const future = ledger().saveSalary(OWNER, calendarMonth("2027-01"), amount, 0, rollover, commandId("future-salary"));
+    await expect(future).rejects.toMatchObject({ code: "INVALID_INPUT" });
   });
 });

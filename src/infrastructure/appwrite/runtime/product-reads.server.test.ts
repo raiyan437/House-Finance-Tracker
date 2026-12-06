@@ -70,7 +70,6 @@ function contextWith(reader: InMemoryTablesReader): ReturnType<typeof buildProdu
     tables: reader,
     dependencies,
     application,
-    ensureCurrentRetention: async () => undefined,
     capabilities: PRODUCTION_R4_CAPABILITIES,
     enforceHouseCodeThrottle: async () => undefined,
   } as unknown as ReturnType<typeof buildProductRequestContext>;

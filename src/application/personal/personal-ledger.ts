@@ -87,7 +87,7 @@ export interface PersonalMonthView {
 
 export interface PersonalLedgerRepository {
   readMonth(ownerId: UserId, month: CalendarMonth, latest: ExpenseDate): Promise<PersonalMonthSource>;
-  expireExpenses(ownerId: UserId, cutoff: ExpenseDate): Promise<void>;
+  expireExpenses?(ownerId: UserId, cutoff: ExpenseDate): Promise<void>;
   saveSalary(ownerId: UserId, month: CalendarMonth, amount: Poisha | null, revision: number, now: IsoInstant, commandId?: CommandId): Promise<void>;
   createExpense(ownerId: UserId, entry: PersonalExpenseFields, now: IsoInstant, commandId?: CommandId): Promise<void>;
   updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseFields, now: IsoInstant, commandId?: CommandId): Promise<void>;
@@ -153,7 +153,7 @@ export function personalActionsForOwner(repository: PersonalLedgerRepository, ow
       const instant = now();
       const window = expenseDateWindowAt(instant);
       assertPersonalMonth(month, window);
-      await repository.expireExpenses(ownerId, window.earliestAllowedDate);
+      await repository.expireExpenses?.(ownerId, window.earliestAllowedDate);
       return projectPersonalMonth(ownerId, month, await repository.readMonth(ownerId, month, window.latestAllowedDate));
     },
     async saveSalary(month, input, revision, commandIdValue) {

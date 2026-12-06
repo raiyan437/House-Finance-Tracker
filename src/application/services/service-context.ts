@@ -38,11 +38,11 @@ export async function requireActiveMembership(repositories: ApplicationRepositor
 }
 
 export async function financialContext(repositories: ApplicationRepositories, household: HouseholdId) {
-  const [memberships, { expenses, carried }, settlements] = await Promise.all([
+  const [memberships, { expenses, balanceExpenses, carried }, settlements] = await Promise.all([
     repositories.memberships.listByHousehold(household),
     readHouseholdExpenseLedger(repositories.expenses, household),
     repositories.settlements.listByHousehold(household),
   ]);
-  const sheet = calculateHouseholdBalances(household, memberships, expenses.map(toBalanceExpense), settlements, carried);
+  const sheet = calculateHouseholdBalances(household, memberships, balanceExpenses ?? expenses.map(toBalanceExpense), settlements, carried);
   return { memberships, expenses, settlements, sheet };
 }

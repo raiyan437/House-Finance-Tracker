@@ -16,6 +16,7 @@ import type { MembershipSnapshot } from "@/domain/membership/membership-types";
 import type { CardRemovalAction, CardRemovalResult } from "@/domain/cards/card-lifecycle";
 import type { SettlementRecord, SettlementStatus } from "@/domain/settlements/settlement-types";
 import type { CarriedExpenseBalance } from "@/domain/balances/balance-types";
+import type { BalanceExpense } from "@/domain/expenses/balance-expense";
 import type {
   CardId,
   CommandId,
@@ -75,6 +76,8 @@ export interface ExpenseRepository {
 
 export interface HouseholdExpenseLedger {
   readonly expenses: readonly Expense[];
+  /** Financial projection when the visible history is a subset of the live ledger. */
+  readonly balanceExpenses?: readonly BalanceExpense[];
   readonly carried: readonly CarriedExpenseBalance[];
 }
 
