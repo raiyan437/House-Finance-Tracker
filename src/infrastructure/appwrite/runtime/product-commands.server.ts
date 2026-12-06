@@ -86,15 +86,17 @@ export function savePersonalSalary(context: ProductRequestContext, input: Readon
   return context.personalActions.saveSalary(calendarMonth(input.month), { amount: input.amount }, input.revision, commandId(input.commandId));
 }
 
-export function createPersonalExpense(context: ProductRequestContext, input: Readonly<{ name: string; date: string; amount: string; commandId: string }>) {
-  return context.personalActions.addExpense(input, commandId(input.commandId));
+type PersonalExpenseCommand = Parameters<ProductRequestContext["personalActions"]["addExpense"]>[0] & { commandId: string };
+
+export function createPersonalExpense(context: ProductRequestContext, { commandId: id, ...input }: PersonalExpenseCommand) {
+  return context.personalActions.addExpense(input, commandId(id));
 }
 
 export function editPersonalExpense(
   context: ProductRequestContext,
-  input: Readonly<{ id: string; revision: number; name: string; date: string; amount: string; commandId: string }>,
+  { id, revision, commandId: deliveryId, ...input }: PersonalExpenseCommand & { id: string; revision: number },
 ) {
-  return context.personalActions.editExpense({ id: input.id, revision: input.revision }, input, commandId(input.commandId));
+  return context.personalActions.editExpense({ id, revision }, input, commandId(deliveryId));
 }
 
 export function removePersonalExpense(context: ProductRequestContext, input: Readonly<{ id: string; revision: number; commandId: string }>) {

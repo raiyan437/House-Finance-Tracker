@@ -978,7 +978,26 @@ test(
   },
 );
 
-test("a stale Expense Delete reloads the lock and leaves the Expense active", async ({ page }) => {
+test("the leader alone can delete another member's Household Expense", { tag: "@critical" }, async ({ page }) => {
+  await page.getByTestId("development-tools-trigger").click();
+  await page.getByTestId("development-identity-user-john").click();
+  await page.goto("/expenses/expense-internet");
+  await expect(page.getByRole("heading", { name: "Internet", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Edit", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "More expense actions" })).toHaveCount(0);
+
+  await page.getByTestId("development-tools-trigger").click();
+  await page.getByTestId("development-identity-user-raiyan").click();
+  await page.getByRole("button", { name: "More expense actions" }).click();
+  await page.getByRole("menuitem", { name: "Delete Expense" }).click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Delete Expense" }).click();
+  await expect(page).toHaveURL(/\/expenses$/);
+  await page.goto("/expenses/expense-internet");
+  await expect(page.getByRole("status").filter({ hasText: /^Deleted$/ })).toBeVisible();
+  await expect(page.getByRole("button", { name: "More expense actions" })).toHaveCount(0);
+});
+
+test("a stale Expense Delete reloads the lock and leaves the Expense active", { tag: "@critical" }, async ({ page }) => {
   await page.goto("/expenses/expense-groceries");
   await expect(page.getByRole("heading", { name: "Groceries" })).toBeVisible();
   await page.getByRole("button", { name: "More expense actions" }).click();

@@ -40,11 +40,14 @@ export function mapReadError(error: unknown): { status: number; body: Record<str
     switch (error.code) {
       case "NOT_FOUND":
         return { status: 404, body: { error: "Not found.", code: error.code } };
+      case "EXPENSE_DELETE_FORBIDDEN":
+        return { status: 403, body: { error: error.message, code: error.code } };
       case "CONFLICT":
       case "HOUSEHOLD_STATE_CHANGED":
       case "HOUSEHOLD_MEMBER_LIMIT_REACHED":
       case "HOUSEHOLD_REQUEST_LIMIT_REACHED":
       case "EXPENSE_VERSION_CONFLICT":
+      case "EXPENSE_FINANCIAL_HISTORY_LOCKED":
       case "PROFILE_VERSION_CONFLICT":
       case "IDEMPOTENCY_KEY_REUSED":
       case "IDEMPOTENCY_IN_PROGRESS":

@@ -8,7 +8,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowLeft, CalendarDays, CreditCard, ImageOff, Loader2, MoreHorizontal, Paperclip, Pencil, ReceiptText, Send, Trash2, UserRound } from "lucide-react";
+import { toast } from "sonner";
 
+import { ApplicationError } from "@/application/errors/application-error";
 import type {
   ExpenseActivityView,
   ExpenseMemberView,
@@ -171,12 +173,12 @@ export function ExpenseDetailsPageClient({ expenseId }: { readonly expenseId: st
       await expenseActions.deleteExpense(expense.expenseId, expense.revision);
       router.push("/expenses");
     } catch (error) {
-      if (
-        error instanceof DomainError &&
-        error.code === "EXPENSE_FINANCIAL_HISTORY_LOCKED"
-      ) {
-        await load();
-        return;
+      if (error instanceof DomainError || error instanceof ApplicationError) {
+        if (error.code === "EXPENSE_FINANCIAL_HISTORY_LOCKED" || error.code === "EXPENSE_DELETE_FORBIDDEN") {
+          await load();
+          if (error.code === "EXPENSE_DELETE_FORBIDDEN") toast.warning(error.message);
+          return;
+        }
       }
       throw error;
     }

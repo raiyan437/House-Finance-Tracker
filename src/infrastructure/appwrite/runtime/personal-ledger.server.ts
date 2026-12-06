@@ -2,19 +2,24 @@ import "server-only";
 
 import { createHash } from "node:crypto";
 import { Query, type TablesDB } from "node-appwrite";
+import { z } from "zod";
 import { canonicalIntentDigest } from "@/application/idempotency/command-idempotency";
 import { daysInCalendarMonth, type CalendarMonth } from "@/application/analytics/calendar-month";
+import type { MyCardSummaryView } from "@/application/cards/card-page";
 import { ApplicationError } from "@/application/errors/application-error";
 import type { ExpenseRepository, HouseholdRepository, MembershipRepository } from "@/application/repositories";
-import type { PersonalExpenseFields, PersonalExpenseTarget, PersonalLedgerRepository, PersonalMonthSource } from "@/application/personal/personal-ledger";
-import { personalMonthInWindow } from "@/application/personal/personal-ledger";
+import type { PersonalExpenseWrite, PersonalExpenseTarget, PersonalLedgerRepository, PersonalMonthSource } from "@/application/personal/personal-ledger";
+import { personalMonthInWindow, resolvePersonalExpenseCard } from "@/application/personal/personal-ledger";
+import { CARD_COLOR_IDS } from "@/domain/cards/card-color";
 import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import { expenseDate, type ExpenseDate } from "@/domain/dates/expense-date";
 import { poishaFromBigInt, positivePoisha, type Poisha } from "@/domain/money/poisha";
 import { DomainError } from "@/domain/shared/domain-error";
-import type { CommandId, UserId } from "@/domain/shared/identifiers";
+import { cardId, type CommandId, type UserId } from "@/domain/shared/identifiers";
 import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
 import { commandOutcomeRowId } from "../ids";
+import { mapCard } from "../reads/mappers.server";
+import { CommandGuardEngine } from "./guards.server";
 import { runCommandTransaction, type CommandTransaction } from "./tx-runner.server";
 
 const SALARIES = "personal_salaries";
@@ -22,6 +27,28 @@ const PERSONAL_EXPENSES = "personal_expenses";
 const COMMAND_OUTCOMES = "command_outcomes";
 const MAX_PRIVATE_ROWS = 5_000;
 const PAGE_SIZE = 100;
+
+const cardSnapshotSchema = z.strictObject({
+  name: z.string().min(1),
+  type: z.enum(["debit", "credit"]),
+  colorId: z.enum(CARD_COLOR_IDS),
+});
+
+function readCardSnapshot(row: Record<string, unknown>): MyCardSummaryView | undefined {
+  if (row.cardId == null && row.cardSnapshotJson == null) return undefined;
+  try {
+    if (typeof row.cardId !== "string" || typeof row.cardSnapshotJson !== "string") throw new Error();
+    return { cardId: cardId(row.cardId), ...cardSnapshotSchema.parse(JSON.parse(row.cardSnapshotJson)) };
+  } catch {
+    throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Stored Personal expense Card is invalid.", { store: PERSONAL_EXPENSES });
+  }
+}
+
+function cardColumns(card: MyCardSummaryView | undefined) {
+  if (!card) return { cardId: null, cardSnapshotJson: null };
+  const { cardId, ...snapshot } = card;
+  return { cardId, cardSnapshotJson: JSON.stringify(snapshot) };
+}
 
 function salaryRowId(ownerId: UserId, month: CalendarMonth): string {
   return `ps_${createHash("sha256").update(`${ownerId}:${month}`).digest("hex").slice(0, 32)}`;
@@ -123,6 +150,7 @@ export class AppwritePersonalLedger implements PersonalLedgerRepository {
           amount: positivePoisha(parsePoisha(row.amountPoisha, "Personal expense")),
           createdAt: isoInstant(String(row.createdAt)),
           revision: Number(row.revision),
+          card: readCardSnapshot(row),
         })),
       householdExpenses,
       hasHousehold,
@@ -151,11 +179,12 @@ export class AppwritePersonalLedger implements PersonalLedgerRepository {
     }, now);
   }
 
-  async createExpense(ownerId: UserId, entry: PersonalExpenseFields, now: IsoInstant, command?: CommandId): Promise<void> {
+  async createExpense(ownerId: UserId, entry: PersonalExpenseWrite, now: IsoInstant, command?: CommandId): Promise<void> {
     assertSameOwner(ownerId, this.actorId);
     assertDateAllowed(entry.date, now);
     const id = command ? personalExpenseRowId(ownerId, command) : crypto.randomUUID();
-    await this.runIdempotent("create-personal-expense", command, { name: entry.name, date: String(entry.date), amount: String(entry.amount) }, id, async (tx) => {
+    await this.runIdempotent("create-personal-expense", command, { name: entry.name, date: entry.date, amount: String(entry.amount), ...(entry.selectedCardId && { selectedCardId: entry.selectedCardId }) }, id, async (tx) => {
+      const card = await this.selectCard(tx, ownerId, entry.selectedCardId, undefined, now);
       tx.recordStagedOperation();
       await this.tables.createRow({
         databaseId: "hft",
@@ -169,26 +198,41 @@ export class AppwritePersonalLedger implements PersonalLedgerRepository {
           revision: 1,
           createdAt: String(now),
           updatedAt: String(now),
+          ...(card && cardColumns(card)),
         },
         transactionId: tx.id,
       });
     }, now);
   }
 
-  async updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseFields, now: IsoInstant, command?: CommandId): Promise<void> {
+  async updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseWrite, now: IsoInstant, command?: CommandId): Promise<void> {
     assertDateAllowed(entry.date, now);
     await this.changeExpense(ownerId, target, now, "edit-personal-expense", command, {
       id: target.id, revision: target.revision, name: entry.name, date: String(entry.date), amount: String(entry.amount),
-    }, { expenseDate: String(entry.date), name: entry.name, amountPoisha: String(entry.amount) });
+      ...(entry.selectedCardId !== undefined && { selectedCardId: entry.selectedCardId }),
+    }, async (tx, current) => ({
+      expenseDate: String(entry.date), name: entry.name, amountPoisha: String(entry.amount),
+      ...(entry.selectedCardId !== undefined && cardColumns(await this.selectCard(tx, ownerId, entry.selectedCardId, readCardSnapshot(current), now))),
+    }));
   }
 
   async removeExpense(ownerId: UserId, target: PersonalExpenseTarget, now: IsoInstant, command?: CommandId): Promise<void> {
     await this.changeExpense(ownerId, target, now, "remove-personal-expense", command, {
       id: target.id, revision: target.revision,
-    }, { deletedAt: String(now) });
+    }, async () => ({ deletedAt: String(now) }));
   }
 
-  private async changeExpense(ownerId: UserId, target: PersonalExpenseTarget, now: IsoInstant, type: "edit-personal-expense" | "remove-personal-expense", command: CommandId | undefined, intent: Record<string, unknown>, change: Record<string, unknown>): Promise<void> {
+  private async selectCard(tx: CommandTransaction, ownerId: UserId, selected: PersonalExpenseWrite["selectedCardId"], saved: MyCardSummaryView | undefined, now: IsoInstant) {
+    return resolvePersonalExpenseCard(ownerId, selected, saved, async (id) => {
+      const raw = await this.getRow("cards", id, tx.id);
+      if (raw?.ownerId !== ownerId || raw.archivedAt) return undefined;
+      await new CommandGuardEngine(this.tables, tx, now).touch("card", id, ownerId);
+      const current = await this.getRow("cards", id, tx.id);
+      return current?.ownerId === ownerId ? mapCard(current) : undefined;
+    });
+  }
+
+  private async changeExpense(ownerId: UserId, target: PersonalExpenseTarget, now: IsoInstant, type: "edit-personal-expense" | "remove-personal-expense", command: CommandId | undefined, intent: Record<string, unknown>, change: (tx: CommandTransaction, row: Record<string, unknown>) => Promise<Record<string, unknown>>): Promise<void> {
     assertSameOwner(ownerId, this.actorId);
     await this.runIdempotent(type, command, intent, target.id, async (tx) => {
       const current = await this.getRow(PERSONAL_EXPENSES, target.id, tx.id);
@@ -198,12 +242,13 @@ export class AppwritePersonalLedger implements PersonalLedgerRepository {
         throw new ApplicationError("NOT_FOUND", "This personal expense is unavailable.");
       }
       assertRevision(Number(current.revision), target.revision);
+      const data = await change(tx, current);
       tx.recordStagedOperation();
       await this.tables.updateRow({
         databaseId: "hft",
         tableId: PERSONAL_EXPENSES,
         rowId: target.id,
-        data: { ...change, revision: Number(current.revision) + 1, updatedAt: String(now) },
+        data: { ...data, revision: Number(current.revision) + 1, updatedAt: String(now) },
         transactionId: tx.id,
       });
     }, now);

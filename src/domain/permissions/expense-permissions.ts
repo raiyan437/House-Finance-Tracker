@@ -31,11 +31,10 @@ export function getExpensePermissions(
     return Object.freeze({ canView: false, canEdit: false, canDelete: false });
   }
 
-  const canManage = actorId === creatorId || actor.role === "leader";
   return Object.freeze({
     canView: true,
-    canEdit: canManage,
-    canDelete: canManage,
+    canEdit: actorId === creatorId || actor.role === "leader",
+    canDelete: actor.role === "leader",
   });
 }
 
@@ -61,7 +60,7 @@ export function assertCanDeleteExpense(permissions: ExpensePermissions): void {
   if (!permissions.canDelete) {
     throw new DomainError(
       "EXPENSE_DELETE_FORBIDDEN",
-      "Only the expense creator or household leader may delete an expense.",
+      "Only the household leader may delete an expense.",
     );
   }
 }

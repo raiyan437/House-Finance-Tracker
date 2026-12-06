@@ -1,16 +1,16 @@
 import { daysInCalendarMonth, type CalendarMonth } from "@/application/analytics/calendar-month";
 import { ApplicationError } from "@/application/errors/application-error";
-import type { PersonalExpenseFields, PersonalExpenseTarget, PersonalLedgerRepository, PersonalMonthSource } from "@/application/personal/personal-ledger";
+import { resolvePersonalExpenseCard, type PersonalExpenseWrite, type PersonalExpenseTarget, type PersonalLedgerRepository, type PersonalMonthSource } from "@/application/personal/personal-ledger";
 import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import { expenseDate, type ExpenseDate } from "@/domain/dates/expense-date";
 import { poisha, positivePoisha, type Poisha } from "@/domain/money/poisha";
 import { DomainError } from "@/domain/shared/domain-error";
-import type { UserId } from "@/domain/shared/identifiers";
+import type { CardId, UserId } from "@/domain/shared/identifiers";
 import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
 import type { DatabaseSource } from "./database";
 import { EXPENSE_RETENTION_CUTOFF_KEY } from "./expense-retention";
 import { activeMembershipUserKey } from "./keys";
-import { fromExpenseRecord, fromHouseholdRecord, fromMembershipRecord } from "./mappers";
+import { fromCardRecord, fromExpenseRecord, fromHouseholdRecord, fromMembershipRecord } from "./mappers";
 
 function dateRange(owner: string, month: CalendarMonth, latest: ExpenseDate): IDBKeyRange {
   const lastDay = `${month}-${daysInCalendarMonth(month)}`;
@@ -61,8 +61,8 @@ export class IndexedDbPersonalLedger implements PersonalLedgerRepository {
 
     return {
       salary: salary && { amount: salary.amount === null ? null : poisha(salary.amount), revision: salary.revision },
-      personalExpenses: entries.filter((entry) => !entry.deletedAt).map(({ id, name, date, amount, createdAt, revision }) => ({
-        id, name, date: expenseDate(date), amount: positivePoisha(amount), createdAt: isoInstant(createdAt), revision,
+      personalExpenses: entries.filter((entry) => !entry.deletedAt).map(({ id, name, date, amount, createdAt, revision, card }) => ({
+        id, name, date: expenseDate(date), amount: positivePoisha(amount), createdAt: isoInstant(createdAt), revision, ...(card && { card }),
       })),
       householdExpenses: expenses.filter((expense) => !expense.deletedAt).map((expense) => fromExpenseRecord(expense)),
       hasHousehold,
@@ -103,22 +103,26 @@ export class IndexedDbPersonalLedger implements PersonalLedgerRepository {
     await Promise.all([store.put({ ownerId, month, amount, revision: revision + 1, updatedAt: now }), tx.done]);
   }
 
-  async createExpense(ownerId: UserId, entry: PersonalExpenseFields, now: IsoInstant) {
+  async createExpense(ownerId: UserId, { selectedCardId, ...entry }: PersonalExpenseWrite, now: IsoInstant) {
     const id = crypto.randomUUID();
     const db = await this.source;
-    const tx = db.transaction(["developmentSession", "personalExpenses", "appMeta"], "readwrite");
+    const tx = db.transaction(["developmentSession", "personalExpenses", "appMeta", "cards"], "readwrite");
     assertOwner(ownerId, (await tx.objectStore("developmentSession").get("current"))?.currentUserId);
     const meta = tx.objectStore("appMeta");
     const [personalCutoff, globalCutoff] = await Promise.all([meta.get(retentionKey(ownerId)), meta.get(EXPENSE_RETENTION_CUTOFF_KEY)]);
     assertRetainedDate(entry.date, personalCutoff?.value ?? "");
     assertRetainedDate(entry.date, globalCutoff?.value ?? "");
+    const card = await resolvePersonalExpenseCard(ownerId, selectedCardId, undefined, async (id) => {
+      const raw = await tx.objectStore("cards").get(id);
+      return raw?.ownerId === ownerId ? fromCardRecord(raw, id) : undefined;
+    });
     await Promise.all([
-      tx.objectStore("personalExpenses").add({ ...entry, id, ownerId, revision: 1, createdAt: now, updatedAt: now }),
+      tx.objectStore("personalExpenses").add({ ...entry, card, id, ownerId, revision: 1, createdAt: now, updatedAt: now }),
       tx.done,
     ]);
   }
 
-  async updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseFields, now: IsoInstant) {
+  async updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseWrite, now: IsoInstant) {
     await this.changeExpense(ownerId, target, now, entry);
   }
 
@@ -126,9 +130,9 @@ export class IndexedDbPersonalLedger implements PersonalLedgerRepository {
     await this.changeExpense(ownerId, target, now, { deletedAt: now });
   }
 
-  private async changeExpense(ownerId: UserId, target: PersonalExpenseTarget, now: IsoInstant, change: PersonalExpenseFields | { deletedAt: IsoInstant }) {
+  private async changeExpense(ownerId: UserId, target: PersonalExpenseTarget, now: IsoInstant, change: PersonalExpenseWrite | { deletedAt: IsoInstant }) {
     const db = await this.source;
-    const tx = db.transaction(["developmentSession", "personalExpenses", "appMeta"], "readwrite");
+    const tx = db.transaction(["developmentSession", "personalExpenses", "appMeta", "cards"], "readwrite");
     assertOwner(ownerId, (await tx.objectStore("developmentSession").get("current"))?.currentUserId);
     const store = tx.objectStore("personalExpenses");
     const entry = await store.get([ownerId, target.id]);
@@ -137,12 +141,30 @@ export class IndexedDbPersonalLedger implements PersonalLedgerRepository {
       throw new ApplicationError("NOT_FOUND", "This personal expense is unavailable.");
     }
     assertRevision(entry.revision, target.revision);
+    let updated = entry;
     if ("date" in change) {
+      const { selectedCardId, ...fields } = change;
       const meta = tx.objectStore("appMeta");
       const [personalCutoff, globalCutoff] = await Promise.all([meta.get(retentionKey(ownerId)), meta.get(EXPENSE_RETENTION_CUTOFF_KEY)]);
       assertRetainedDate(change.date, personalCutoff?.value ?? "");
       assertRetainedDate(change.date, globalCutoff?.value ?? "");
+      const card = await resolvePersonalExpenseCard(ownerId, selectedCardId, entry.card, async (id) => {
+        const raw = await tx.objectStore("cards").get(id);
+        return raw?.ownerId === ownerId ? fromCardRecord(raw, id) : undefined;
+      });
+      updated = { ...entry, ...fields, card };
+    } else {
+      updated = { ...entry, deletedAt: change.deletedAt };
     }
-    await Promise.all([store.put({ ...entry, ...change, revision: entry.revision + 1, updatedAt: now }), tx.done]);
+    await Promise.all([store.put({ ...updated, revision: entry.revision + 1, updatedAt: now }), tx.done]);
   }
+}
+
+export async function hasPersonalExpenseCard(
+  store: import("idb").IDBPObjectStore<import("./records").HouseFinanceDatabase, ArrayLike<"personalExpenses">, "personalExpenses", "readonly" | "readwrite">,
+  ownerId: UserId,
+  cardId: CardId,
+): Promise<boolean> {
+  const range = IDBKeyRange.bound([ownerId], [ownerId, "\uffff"]);
+  return (await store.index("ownerDate").getAll(range)).some((entry) => entry.card?.cardId === cardId);
 }

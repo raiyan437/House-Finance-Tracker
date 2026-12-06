@@ -163,7 +163,7 @@ test.describe("production session resilience", () => {
     expect(axe.violations.filter(item => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
   });
 
-  test("idle resume shows an animated page loader and retains the exact draft node", async ({ page }, testInfo) => {
+  test("idle resume leaves the focused draft visible and retains the exact draft node", async ({ page }) => {
     let calls = 0;
     let releaseCheck: () => void = () => undefined;
     const check = new Promise<void>((resolve) => { releaseCheck = resolve; });
@@ -176,27 +176,19 @@ test.describe("production session resilience", () => {
     await name.fill("Idle draft");
     await name.evaluate((element) => Reflect.set(window, "idleDraftNode", element));
     try {
-      await page.emulateMedia({ reducedMotion: "no-preference" });
       await resume(page);
-      const loader = page.getByRole("status", { name: "Loading page", exact: true });
-      await expect(loader).toBeVisible();
-      await expect(page.locator("main")).toHaveAttribute("aria-busy", "true");
-      await expect(page.locator('[data-slot="route-surface"]')).toHaveAttribute("inert", "");
-      await expect(page.getByText("Checking your connection. Please wait before saving.")).toHaveCount(0);
-      await expect(name).toBeHidden();
-      expect(await page.locator('input[name="displayName"]').evaluate((element) => element === Reflect.get(window, "idleDraftNode"))).toBe(true);
-      await expect(loader.locator("svg")).toHaveCSS("animation-iteration-count", "infinite");
+      await expect.poll(() => calls).toBe(2);
+      await expect(page.getByRole("status", { name: "Loading page", exact: true })).toHaveCount(0);
+      await expect(name).toBeVisible();
+      await expect(name).toBeFocused();
+      expect(await name.evaluate((element) => element === Reflect.get(window, "idleDraftNode"))).toBe(true);
       for (const width of [1440, 390]) {
         await page.setViewportSize({ width, height: 900 });
         await expect(page.getByRole("navigation", { name: width === 1440 ? "Header navigation" : "Mobile navigation", exact: true })).toBeVisible();
         expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-        await page.screenshot({ path: testInfo.outputPath(`idle-loader-${width}.png`) });
       }
       const axe = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"]).analyze();
       expect(axe.violations.filter(item => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
-      await page.emulateMedia({ reducedMotion: "reduce" });
-      await expect(loader.locator("svg")).toHaveCSS("animation-iteration-count", "1");
-      await expect.poll(() => calls).toBe(2);
     } finally { releaseCheck(); }
     await expect(page.getByRole("status", { name: "Loading page", exact: true })).toHaveCount(0);
     await expect(name).toHaveValue("Idle draft");
@@ -228,14 +220,14 @@ test.describe("production session resilience", () => {
       await expect(page.getByRole("textbox", { name: "Display Name", exact: true })).toBeVisible();
       try {
         await resume(page);
-        await expect(page.getByRole("status", { name: "Loading page", exact: true })).toBeVisible();
+        await expect.poll(() => calls).toBe(2);
+        await expect(page.getByRole("textbox", { name: "Display Name", exact: true })).toBeVisible();
         const firstNav = page.getByRole("navigation", { name: width === 1440 ? "Header navigation" : "Mobile navigation", exact: true });
         await firstNav.getByRole("link", { name: width === 1440 ? "Navigate to Expenses" : "Expenses", exact: true }).click();
         await expect(page).toHaveURL(/\/expenses$/);
         await expect(firstNav.locator('[aria-current="page"]')).toHaveAttribute("href", "/expenses");
-        await expect(page.getByRole("status", { name: "Loading page", exact: true })).toBeVisible();
-        releaseCheck();
         await expect(page.getByRole("status", { name: "Loading expenses", exact: true })).toBeVisible();
+        releaseCheck();
         await page.screenshot({ path: testInfo.outputPath(`expenses-loader-${width}.png`) });
         const nextNav = page.getByRole("navigation", { name: width === 1440 ? "Primary navigation" : "Mobile navigation", exact: true });
         await nextNav.getByRole("link", { name: "Settlements", exact: true }).click();
@@ -282,6 +274,82 @@ test.describe("production session resilience", () => {
     await expect.poll(() => calls).toBe(initial + 1);
     await expect(page.getByRole("status", { name: "Loading page", exact: true })).toHaveCount(0);
     await expect(page.getByRole("textbox", { name: "Display Name", exact: true })).toHaveValue("Unsaved draft");
+  });
+
+  test("idle minutes make no bootstrap requests until the Dhaka day changes", async ({ page }) => {
+    const start = new Date("2026-10-03T17:56:00.000Z");
+    await page.clock.install({ time: start });
+    let calls = 0;
+    let date = "2026-10-03";
+    await page.route("**/api/app/bootstrap", (route) => {
+      calls += 1;
+      const fixture = bootstrap();
+      fixture.data.businessDate = date;
+      return route.fulfill({ json: fixture });
+    });
+    await page.goto("/profile");
+    const name = page.getByRole("textbox", { name: "Display Name", exact: true });
+    await name.fill("Midnight draft");
+    const initial = calls;
+    await page.clock.runFor(181_000);
+    expect(calls).toBe(initial);
+    await expect(name).toBeVisible();
+    date = "2026-10-04";
+    await page.clock.runFor(60_000);
+    await expect.poll(() => calls).toBe(initial + 1);
+    await expect(name).toHaveValue("Midnight draft");
+    await expect(name).toBeFocused();
+  });
+
+  test("sends only valid Personal expense command fields for Card add, clear and remove", async ({ page }) => {
+    const card = { cardId: "fixture-card", name: "Daily Card", type: "debit", colorId: "blue" };
+    const form = { name: "Private train", date: "2026-10-03", amount: "12.50" };
+    const expense = { id: "private-train", name: form.name, date: form.date, amount: 1250, createdAt: "2026-10-03T12:00:00.000Z" };
+    let saved: { revision: number; card?: typeof card } | undefined;
+    await page.route("**/api/app/bootstrap", (route) => route.fulfill({ json: bootstrap() }));
+    await page.route("**/api/app/cards", (route) => route.fulfill({ json: { data: { cards: [card] } } }));
+    await page.route("**/api/app/personal?**", (route) => route.fulfill({
+      contentType: "application/json",
+      body: serializeWithBigInt({ data: {
+        personalExpenses: saved ? [{ ...expense, ...saved }] : [],
+        householdExpenses: [], hasHousehold: false,
+        personalTotal: BigInt(saved ? 1250 : 0), householdShareTotal: BigInt(0), paidUpfrontTotal: BigInt(0),
+      } }),
+    }));
+    await page.route("**/api/app/personal-expense-create", (route) => {
+      expect(route.request().postDataJSON()).toEqual({ ...form, selectedCardId: card.cardId, commandId: expect.any(String) });
+      saved = { revision: 1, card };
+      return route.fulfill({ json: {} });
+    });
+    await page.route("**/api/app/personal-expense-edit", (route) => {
+      expect(route.request().postDataJSON()).toEqual({ ...form, id: expense.id, revision: 1, selectedCardId: null, commandId: expect.any(String) });
+      saved = { revision: 2 };
+      return route.fulfill({ json: {} });
+    });
+    await page.route("**/api/app/personal-expense-remove", (route) => {
+      expect(route.request().postDataJSON()).toEqual({ id: expense.id, revision: 2, commandId: expect.any(String) });
+      saved = undefined;
+      return route.fulfill({ json: {} });
+    });
+    await page.goto("/personal");
+    await page.getByRole("button", { name: "Add expense" }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByLabel("Expense name").fill(form.name);
+    await dialog.getByLabel("Amount (BDT)").fill(form.amount);
+    await expect(dialog.getByText("Loading your cards…")).toHaveCount(0);
+    await dialog.getByRole("combobox", { name: "Card used" }).click();
+    await page.getByRole("option", { name: "Daily Card · Debit" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    const row = page.getByRole("listitem").filter({ hasText: form.name });
+    await expect(row.getByText("Daily Card · Debit", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Edit Private train" }).click();
+    await dialog.getByRole("combobox", { name: "Card used" }).click();
+    await page.getByRole("option", { name: "No card" }).click();
+    await dialog.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(row.getByText("Daily Card · Debit", { exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Remove Private train" }).click();
+    await page.getByRole("alertdialog").getByRole("button", { name: "Remove expense" }).click();
+    await expect(page.getByText("No personal expenses for this month.")).toBeVisible();
   });
 
   test("recovers one transient startup failure automatically", async ({ page }) => {

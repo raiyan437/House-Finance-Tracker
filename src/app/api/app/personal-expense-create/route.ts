@@ -7,5 +7,5 @@ export const dynamic = "force-dynamic";
 
 export async function POST(request: NextRequest) {
   return runTrustedCommand(request, personalExpenseCreateInput, (context, input) =>
-    createPersonalExpense(context, input as { name: string; date: string; amount: string; commandId: string }));
+    createPersonalExpense(context, input as Parameters<typeof createPersonalExpense>[1]));
 }

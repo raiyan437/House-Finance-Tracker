@@ -1,4 +1,5 @@
 import "server-only";
+import { hasExpenseCardReference } from "./card-references.server";
 import { Query } from "node-appwrite";
 import { ApplicationError } from "@/application/errors/application-error";
 import type {
@@ -293,8 +294,7 @@ class AppwriteCardRepository implements CardRepository {
   async getOwnedRemovalAction(cardIdValue: CardId, ownerId: UserId): Promise<CardRemovalAction | undefined> {
     const owned = await this.getOwned(cardIdValue, ownerId);
     if (!owned || owned.archivedAt) return undefined;
-    const snapshots = await this.tables.listRows(TABLE.expenseCardPrivateDetails, [Query.equal("ownerId", ownerId)]);
-    const referenced = snapshots.some((row) => row.cardId === cardIdValue);
+    const referenced = await hasExpenseCardReference(this.tables, ownerId, cardIdValue);
     return referenced ? "archive" : "delete";
   }
   async create(): Promise<void> { throw new Error("Card writes are not part of the R1 read plane."); }

@@ -97,7 +97,7 @@ Out of scope: recurring expenses, budgets, multiple currencies, multiple househo
 - Payment defaults to Cash. Card selection is active only for Card and only from the current user's cards.
 - Cards are private user-owned labels with name, Debit/Credit type, and predefined color. Never store card number, expiry, CVV, network/bank credentials, or tokens.
 - Only a card owner may see its name, type, and color. Other viewers - including leaders - see only `Card`. Private metadata must not leak through responses, state, forms, HTML, logs, or debugging data.
-- Household members can view household expenses and authorized receipts. Only the expense creator or leader may edit or soft-delete; deleted expenses no longer affect balances, dashboards, analytics, or reports.
+- Household members can view household expenses and authorized receipts. The expense creator and Leader may edit. **REQUIREMENT CHANGE — owner-approved, 2026-12-06.** Only the active Household Leader may soft-delete an eligible Household expense. Deleted expenses no longer affect balances, dashboards, analytics, Personal household shares, or reports. Existing financial-history locks and expiry rules apply.
 - Financial edits to Expenses outside settled-history lock boundaries trigger source-derived recalculation. An Expense that existed when any same-Household Settlement became Confirmed is financially immutable; confirmed Settlements themselves remain immutable. Preserve audit events for meaningful expense and settlement lifecycle changes.
 - Historical records involving former members must never be altered in a way that creates new debt for a departed member.
 
@@ -111,6 +111,8 @@ Out of scope: recurring expenses, budgets, multiple currencies, multiple househo
 **REQUIREMENT CHANGE — owner-approved Appwrite persistence and production release, 2026-12-05.** Appwrite Schema V10 adds one optional `manualSourceJson` mediumtext field to the existing Expense row. The source and parent financial values are committed together; there is no line-item ledger and no separate balance/report contribution. Missing source means the original Single Expense format. The optional additive schema change preserves existing rows and does not change their permissions or private Card data.
 
 **REQUIREMENT CHANGE — owner-approved Manual Expense UI refinement, 2026-12-05.** The Assign to dropdown is the sole assignment control. It uses the existing Select styling and keyboard interaction with an inset chevron. Manual item rows and shared participants follow the existing form styling, and the Summary uses one divider below Personal items.
+
+**REQUIREMENT CHANGE — owner-approved Personal Card tracking, 2026-12-06.** Adding or editing a private Personal expense offers an optional Card selection from the owner's active Cards. The saved entry shows its private Card snapshot until it is cleared, replaced or removed with the expense. A previously recorded Card may be preserved after archiving. Card removal includes Personal references in its archive decision.
 
 ## Confirmed Settlement financial lock
 

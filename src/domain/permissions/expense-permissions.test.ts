@@ -25,12 +25,12 @@ const memberships: readonly MembershipSnapshot[] = [
 
 describe("expense permissions", () => {
   it.each([
-    [creator, { canView: true, canEdit: true, canDelete: true }],
+    [creator, { canView: true, canEdit: true, canDelete: false }],
     [leader, { canView: true, canEdit: true, canDelete: true }],
     [member, { canView: true, canEdit: false, canDelete: false }],
     [former, { canView: false, canEdit: false, canDelete: false }],
     [outsider, { canView: false, canEdit: false, canDelete: false }],
-  ] as const)("returns the frozen creator/leader/member matrix", (actor, expected) => {
+  ] as const)("returns the creator/leader/member matrix", (actor, expected) => {
     expect(getExpensePermissions(house, actor, creator, memberships)).toEqual(
       expected,
     );

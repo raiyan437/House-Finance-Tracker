@@ -1,5 +1,9 @@
 # Active Implementation Plan
 
+## Approved local fixes — Expense controls and background session checks, 2026-12-06
+
+The owner requests [U1–U3](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md) for Leader-only Household expense deletion, Personal expense Card selection and unexpected page reloads. Execute the phases in order on the local retention candidate. Production, remote Git and Appwrite schema application remain held.
+
 ## Approved local Appwrite Free retention repair — 2026-12-06
 
 The owner requests a concrete plan and local repair of the retention, balance, and build issues identified in the read-only production review. Execute R1 and R2 of the [repair plan](APPWRITE_FREE_RETENTION_REPAIR_2026-12-06.md). R3 is a proposed release procedure that requires separate authorization. The frozen expense windows and carry policy apply.

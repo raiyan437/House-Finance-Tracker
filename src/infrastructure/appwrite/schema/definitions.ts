@@ -35,10 +35,10 @@ export const MAINTENANCE_FUNCTION_ID = "maintenance";
 export const MAINTENANCE_INTERVAL_MINUTES = 60;
 export const MAINTENANCE_TIMEOUT_SECONDS = 300;
 /**
- * v11 adds owner-private Personal salary/expense tables and compact household
- * carried balances. Existing Expense rows remain valid without a backfill.
+ * V12 adds optional private Card data to Personal expenses. Older rows need
+ * no backfill.
  */
-export const SCHEMA_VERSION = 11;
+export const SCHEMA_VERSION = 12;
 export const SCHEMA_METADATA_ROW_ID = "active";
 export const MANUAL_SOURCE_JSON_MAX_CHARACTERS = 4_194_303;
 export const EXPENSE_ICON_CATEGORY_ELEMENTS = Object.freeze([
@@ -62,6 +62,22 @@ export const SAFE_OPTIONAL_COLUMN_ADDITIONS = Object.freeze([
     required: false as const,
     fromSchemaVersion: 9,
     toSchemaVersion: 10,
+  }),
+  Object.freeze({
+    tableId: "personal_expenses",
+    columnKey: "cardId",
+    kind: "string" as const,
+    required: false as const,
+    fromSchemaVersion: 11,
+    toSchemaVersion: 12,
+  }),
+  Object.freeze({
+    tableId: "personal_expenses",
+    columnKey: "cardSnapshotJson",
+    kind: "mediumtext" as const,
+    required: false as const,
+    fromSchemaVersion: 11,
+    toSchemaVersion: 12,
   }),
 ]);
 export const PROFILE_DISPLAY_NAME_STORAGE_CAPACITY = 16_383;
@@ -240,11 +256,14 @@ export const TABLES: readonly TableDefinition[] = [
       iso("createdAt", true),
       iso("updatedAt", true),
       iso("deletedAt", false),
+      text("cardId", 36, false),
+      { key: "cardSnapshotJson", kind: "mediumtext", required: false },
     ],
     indexes: [
       { key: "by_owner_date", type: "key", columns: ["ownerId", "expenseDate"] },
       { key: "by_owner_month_date", type: "key", columns: ["ownerId", "expenseDate", "deletedAt"] },
       { key: "retention_candidates", type: "key", columns: ["expenseDate"] },
+      { key: "by_owner_card", type: "key", columns: ["ownerId", "cardId"] },
     ],
   },
   {

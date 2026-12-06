@@ -310,6 +310,7 @@ export interface PersonalExpenseRecord {
   createdAt: string;
   updatedAt: string;
   deletedAt?: string;
+  card?: import("@/application/cards/card-page").MyCardSummaryView;
 }
 
 export interface CarriedExpenseBalanceRecord {

@@ -4,6 +4,7 @@ import { AppwriteCommandPersistence } from "./command-persistence.server";
 import { runWithCommandEnvelope } from "./command-envelope.server";
 import { createInMemoryTablesDB, InMemoryTablesReader } from "../reads/in-memory-tables-reader.helper";
 import { mapExpense } from "../reads/mappers.server";
+import { createAppwriteReadRepositories } from "../reads/read-repositories.server";
 import { guardRowId, membershipRowId } from "../ids";
 import { canonicalIntentDigest, type IdempotencyDescriptor } from "@/application/idempotency/command-idempotency";
 import { auditEventId, cardId, commandId, expenseCommentId, expenseId, householdId, joinRequestId, notificationId, settlementId, userId } from "@/domain/shared/identifiers";
@@ -19,6 +20,7 @@ import { allocateManualExpense } from "@/domain/expenses/manual-expense";
 import { MANUAL_SOURCE_JSON_MAX_CHARACTERS } from "../schema/definitions";
 import { serializeManualExpenseSource } from "./command-context.server";
 import type { SettlementRecord } from "@/domain/settlements/settlement-types";
+import { HouseFinanceApplication } from "@/application/services/application-services";
 
 const T0 = isoInstant("2026-08-26T08:00:00.000Z");
 const T1 = isoInstant("2026-08-26T09:00:00.000Z");
@@ -693,7 +695,7 @@ describe("trusted Appwrite command kernel", () => {
       })).rejects.toMatchObject({ code: "NOT_FOUND" });
     });
 
-    it("deletes when unreferenced, archives when referenced, and refuses stale Delete consent", async () => {
+    it.each(["expense_card_private_details", "personal_expenses"])("deletes when unreferenced and archives a Card referenced by %s", async (referenceTable) => {
       const seed = async (id: string) => persistence.createCard({
         card: { cardId: cardId(id), ownerId: LEADER, name: id, type: "debit", colorId: "red", createdAt: T0, updatedAt: T0 },
         idempotency: cardDescriptor(`k_${id}`, id),
@@ -707,7 +709,7 @@ describe("trusted Appwrite command kernel", () => {
       expect(await reader.getRow("cards", "c_delete")).toBeUndefined();
 
       await seed("c_archive");
-      reader.seed("expense_card_private_details", [{ $id: "e_ref", ownerId: LEADER, cardId: "c_archive", cardName: "c_archive", snapshotJson: JSON.stringify({ cardType: "debit", colorId: "red" }), createdAt: T0 }]);
+      reader.seed(referenceTable, [{ $id: "e_ref", ownerId: LEADER, cardId: "c_archive" }]);
       await expect(runWithCommandEnvelope(
         { commandType: "remove-card", commandId: "k_remove_stale", intentSeed: { cardId: "c_archive", expectedAction: "delete" } },
         () => persistence.removeCard({ cardId: cardId("c_archive"), ownerId: LEADER, expectedAction: "delete", occurredAt: T1 }),
@@ -731,6 +733,47 @@ describe("trusted Appwrite command kernel", () => {
       commandType: "create-expense",
       commandId: commandId(`k_${id}`),
       intentDigest: canonicalIntentDigest(intent),
+    });
+
+    it("checks the current Leader inside the delete transaction after leadership changes", async () => {
+      const privateCard = cardId("c_original_owner");
+      reader.seed("cards", [{
+        $id: privateCard, ownerId: LEADER, name: "Original owner's Card", type: "debit",
+        design: "red", status: "active", version: 1, createdAt: T0, updatedAt: T0,
+      }]);
+      const expense = expenseRecord("e_leader_delete", { method: "card", cardReference: "private:e_leader_delete" });
+      const idempotency = expenseDescriptor("e_leader_delete");
+      await persistence.createExpense({
+        expense, actorId: LEADER, idempotency, commandId: idempotency.commandId,
+        selectedCardId: privateCard, receipts: [], auditEvent: expenseAudit("e_leader_delete"),
+      });
+      await persistence.transferLeadership({
+        householdId: HH, actorId: LEADER, targetId: JOHN,
+        auditEvent: audit("a_change_leader", LEADER, "leadership-transferred"),
+      });
+      const remove = (actorId: typeof LEADER, delivery: string) => runWithCommandEnvelope(
+        { commandType: "delete-expense", commandId: delivery, intentSeed: { expenseId: expense.expenseId, expectedRevision: 1 } },
+        () => persistence.editExpense({
+          expectedExpenseId: expense.expenseId, actorId, commandId: commandId(delivery),
+          expense: { ...expense, revision: 2, deletedAt: T1, deletedByUserId: actorId },
+          expectedRevision: 1, backdatedConfirmationApplicable: false,
+          auditEvents: [{ ...expenseAudit("e_leader_delete", "deleted"), actorId }],
+        }),
+      );
+      await expect(remove(LEADER, "former-leader-delete")).rejects.toMatchObject({ code: "EXPENSE_DELETE_FORBIDDEN" });
+      expect(await reader.getRow("expenses", expense.expenseId)).toMatchObject({ revision: 1 });
+      const application = new HouseFinanceApplication({
+        atomic: persistence,
+        repositories: createAppwriteReadRepositories(reader, JOHN, "john@example.test", { now: () => T1 }),
+        session: { getCurrentUserId: async () => JOHN, subscribe: () => () => undefined },
+        values: { now: () => T1, nextId: () => "a_new_leader_delete", nextHouseholdCodeCandidate: () => "000000000" },
+      });
+      await runWithCommandEnvelope(
+        { commandType: "delete-expense", commandId: "new-leader-delete", intentSeed: { expenseId: expense.expenseId, expectedRevision: 1 } },
+        () => application.expenses.deleteExpense(expense.expenseId, 1, commandId("new-leader-delete")),
+      );
+      expect(await reader.getRow("expenses", expense.expenseId)).toMatchObject({ revision: 2, deletedByUserId: JOHN });
+      expect(await reader.getRow("expense_card_private_details", expense.expenseId)).toMatchObject({ ownerId: LEADER, cardId: privateCard });
     });
 
     it("saves and reloads the Manual Expense source with its single parent allocation", async () => {

@@ -6,8 +6,10 @@ import { Button } from "@/components/ui/button";
 import { ApplicationError, ReceiptSagaPartialSuccessError } from "@/application/errors/application-error";
 import type { ProductCapabilities } from "@/application/runtime-capabilities";
 import type { CalendarMonth } from "@/application/analytics/calendar-month";
-import { expenseDateWindowForBusinessDate } from "@/domain/dates/business-calendar";
+import { businessDateAt, expenseDateWindowForBusinessDate } from "@/domain/dates/business-calendar";
 import { expenseDate } from "@/domain/dates/expense-date";
+import { isoInstant } from "@/domain/shared/instant";
+import { serializeWithBigInt } from "@/application/transport/json-bigint";
 import type { PersonalActions, PersonalMonthView } from "@/application/personal/personal-ledger";
 import { requestJson as transportJson, requestResponse, SESSION_EXPIRED_EVENT, FORBIDDEN_EVENT, BEFORE_WRITE_EVENT } from "@/presentation/runtime/production-transport";
 import { toast } from "sonner";
@@ -382,8 +384,8 @@ function buildReadyState(
     getMonth: (month) => requestJson<PersonalMonthView>(`/api/app/personal?month=${encodeURIComponent(month)}`),
     saveSalary: (month, input, revision) => postGeneratedCommand("/api/app/personal-salary", { month, amount: input.amount, revision }),
     addExpense: (input) => postGeneratedCommand("/api/app/personal-expense-create", input),
-    editExpense: (target, input) => postGeneratedCommand("/api/app/personal-expense-edit", { ...target, ...input }),
-    removeExpense: (target) => postGeneratedCommand("/api/app/personal-expense-remove", target),
+    editExpense: ({ id, revision }, input) => postGeneratedCommand("/api/app/personal-expense-edit", { id, revision, ...input }),
+    removeExpense: ({ id, revision }) => postGeneratedCommand("/api/app/personal-expense-remove", { id, revision }),
   });
 
   return Object.freeze({
@@ -406,24 +408,31 @@ function buildReadyState(
 export function ProductionApplicationRuntime({ children }: Readonly<{ children: React.ReactNode }>) {
   const [state, setState] = useState<ApplicationRuntimeState>({ status: "loading" });
   const [authRedirect, setAuthRedirect] = useState<string>();
-  const [connection, setConnection] = useState<"checking" | "ready" | "unavailable">("checking");
+  const [connectionUnavailable, setConnectionUnavailable] = useState(false);
   const refreshRef = useRef<(saved?: boolean) => Promise<void>>(async () => undefined);
 
   useEffect(() => {
     let disposed = false;
     let invalidated = false;
-    let hadReadyState = false;
-    let currentConnection: typeof connection = "checking";
+    let lastBootstrap: string | undefined;
+    let lastUserId: UserId | undefined;
+    let hadOutage = false;
+    let currentConnection: "checking" | "ready" | "unavailable" = "checking";
     let inFlight: Promise<void> | undefined;
     let refreshAgain = false;
     let savedAction = false;
     let scheduled: ReturnType<typeof setTimeout> | undefined;
+    const browserBusinessDate = () => businessDateAt(isoInstant(new Date().toISOString()));
+    let lastCheckedBrowserDate = browserBusinessDate();
     const readController = new AbortController();
     const retryCommandIds = new Map<string, string>();
     const live = () => !disposed && !invalidated;
-    const updateConnection = (next: typeof connection) => {
+    const updateConnection = (next: typeof currentConnection) => {
       currentConnection = next;
-      if (live()) setConnection(next);
+      if (next !== "checking") {
+        hadOutage = next === "unavailable";
+        if (live()) setConnectionUnavailable(hadOutage);
+      }
     };
     const invalidate = (destination: string) => {
       if (!live()) return;
@@ -435,7 +444,7 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
       setAuthRedirect(destination);
       setState({ status: "loading" });
     };
-    const onExpired = () => invalidate(hadReadyState ? "/login?sessionExpired=1" : "/login");
+    const onExpired = () => invalidate(lastBootstrap ? "/login?sessionExpired=1" : "/login");
     const onBeforeWrite = (event: Event) => {
       if (!live() || currentConnection !== "ready") event.preventDefault();
     };
@@ -461,15 +470,23 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
       }
       clearTimeout(scheduled);
       scheduled = undefined;
+      const wasUnavailable = hadOutage;
       updateConnection("checking");
       inFlight = (async () => {
         do {
           refreshAgain = false;
           try {
+            const checkedDate = browserBusinessDate();
             const bootstrap = await requestJson<ProductionBootstrapPayload>("/api/app/bootstrap");
             if (!live()) return;
-            hadReadyState = true;
-            setState(buildReadyState(bootstrap, signOut, () => refresh(true), requestJson, readController.signal, retryCommandIds));
+            lastCheckedBrowserDate = checkedDate;
+            const snapshot = serializeWithBigInt(bootstrap);
+            if (snapshot !== lastBootstrap || savedAction || wasUnavailable) {
+              if (lastUserId !== undefined && lastUserId !== bootstrap.session.userId) retryCommandIds.clear();
+              lastUserId = bootstrap.session.userId;
+              lastBootstrap = snapshot;
+              setState(buildReadyState(bootstrap, signOut, () => refresh(true), requestJson, readController.signal, retryCommandIds));
+            }
             updateConnection("ready");
           } catch (error) {
             if (!live()) return;
@@ -478,7 +495,7 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
               return;
             }
             updateConnection("unavailable");
-            if (!hadReadyState) setState({ status: "error", message: "Your data could not be loaded right now.", retry: () => void refresh() });
+            if (!lastBootstrap) setState({ status: "error", message: "Your data could not be loaded right now.", retry: () => void refresh() });
             if (savedAction) toast.warning("Your action was saved, but the view could not refresh. Retry the connection to load the current state.");
           }
         } while (refreshAgain && live());
@@ -502,7 +519,9 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
     window.addEventListener("pageshow", scheduleRefresh);
     window.addEventListener("online", scheduleRefresh);
     document.addEventListener("visibilitychange", scheduleRefresh);
-    const businessDateRefresh = setInterval(scheduleRefresh, 60_000);
+    const businessDateRefresh = setInterval(() => {
+      if (browserBusinessDate() !== lastCheckedBrowserDate) scheduleRefresh();
+    }, 60_000);
     void refresh();
     return () => {
       disposed = true;
@@ -526,8 +545,8 @@ export function ProductionApplicationRuntime({ children }: Readonly<{ children: 
   return (
     <ApplicationRuntimeProvider value={state}>
       <DevelopmentToolsSlotsProvider value={undefined}>
-        <AppShell personalAvailable pageLoading={connection === "checking"}>
-          {connection === "unavailable" ? <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-secondary px-4 py-3 text-sm" role="status" aria-live="polite">
+        <AppShell key={state.session.userId} personalAvailable>
+          {connectionUnavailable ? <div className="mx-4 mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-secondary px-4 py-3 text-sm" role="status" aria-live="polite">
             <p>Connection unavailable. Your draft is still here. Reconnect before saving.</p>
             <Button type="button" variant="outline" onClick={() => void refreshRef.current()}>Retry connection</Button>
           </div> : null}

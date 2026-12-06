@@ -1,5 +1,10 @@
 # AI Lessons
 
+## 2026-12-06 — Background checks and private Personal Cards
+
+- A background session check can blank the visible route without a browser navigation. Keep data and focus mounted, retain the command gate, and reuse the ready state when a successful check returns the same bootstrap data.
+- Before using a transaction read to authorize an action or decide whether a Card is referenced, stage the coordination guard shared by competing writes. Strip transport metadata before passing validated intent to strict application schemas, and construct request targets from explicit ID and revision fields.
+
 ## 2026-12-06 — Expense cleanup on Appwrite
 
 - A destructive scan cannot resume from a row it just deleted. Use an ordered ID value or re-read the first matching page. Keep test doubles strict about missing Appwrite cursor rows and check for remaining eligible rows before recording completion.

@@ -2,6 +2,7 @@ import "server-only";
 import type { AtomicApplicationPersistence } from "@/application/repositories";
 import { ApplicationError } from "@/application/errors/application-error";
 import type { CardRemovalResult } from "@/domain/cards/card-lifecycle";
+import { hasExpenseCardReference } from "../reads/card-references.server";
 import { mapCard } from "../reads/mappers.server";
 import { runCommandTransaction } from "./tx-runner.server";
 import { CommandGuardEngine } from "./guards.server";
@@ -102,18 +103,22 @@ async removeCard(input: Parameters<AtomicApplicationPersistence["removeCard"]>[0
       { actorId: String(input.ownerId), intentSeed },
       async () => runCommandTransaction(tablesDB, async ({ tx }) => {
         const tables = this.context.scoped(tablesDB, tx);
+        const candidate = await tables.getRow(TABLE.cards, String(input.cardId));
+        if (candidate?.ownerId !== input.ownerId || candidate.archivedAt) {
+          throw new ApplicationError("NOT_FOUND", "Card not found.");
+        }
+        const guards = new CommandGuardEngine(tablesDB, tx, input.occurredAt);
+        await guards.touch("card", String(input.cardId), String(input.ownerId));
         const raw = await tables.getRow(TABLE.cards, String(input.cardId));
         const current = raw ? mapCard(raw) : undefined;
         if (!current || current.ownerId !== input.ownerId || current.archivedAt) {
           throw new ApplicationError("NOT_FOUND", "Card not found.");
         }
-        const referenced = (await tables.listRows(TABLE.expenseCardPrivateDetails, []))
-          .some((row) => String(row.ownerId) === String(input.ownerId) && String(row.cardId) === String(input.cardId));
+        const referenced = await hasExpenseCardReference(tables, input.ownerId, input.cardId);
         const actualAction = referenced ? "archive" : "delete";
         if (actualAction !== input.expectedAction) {
           throw new ApplicationError("CONFLICT", "Card usage changed. Refresh the removal preview and confirm again.");
         }
-        const guards = new CommandGuardEngine(tablesDB, tx, input.occurredAt);
         if (actualAction === "delete") {
           await guards.release("card", String(input.cardId), String(input.ownerId));
           await tablesDB.deleteRow({
@@ -128,7 +133,6 @@ async removeCard(input: Parameters<AtomicApplicationPersistence["removeCard"]>[0
           if (!Number.isSafeInteger(version) || version < 1) {
             throw new ApplicationError("PERSISTENCE_FAILURE", "Stored Card version is invalid.");
           }
-          await guards.touch("card", String(input.cardId), String(input.ownerId));
           await tablesDB.updateRow({
             databaseId: "hft",
             tableId: TABLE.cards,

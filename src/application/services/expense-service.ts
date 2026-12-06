@@ -1022,7 +1022,9 @@ export class ExpenseApplicationService {
       manualSource: deleted.manualSource,
       allocations: deleted.allocations,
       paymentMethod: deleted.payment.method,
-      ...(cardAssociationIdentity ? { cardAssociationIdentity } : {}),
+      ...(deleted.payment.method === "card"
+        ? { cardAssociationIdentity: actor === original.creatorId ? cardAssociationIdentity : "preserved-private-card" }
+        : {}),
     });
     await this.deps.atomic.editExpense({
       expectedExpenseId: original.expenseId,

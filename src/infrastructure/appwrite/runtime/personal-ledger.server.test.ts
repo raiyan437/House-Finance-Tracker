@@ -8,6 +8,8 @@ import { positivePoisha } from "@/domain/money/poisha";
 import { isoInstant } from "@/domain/shared/instant";
 import { createInMemoryTablesDB, InMemoryTablesReader } from "../reads/in-memory-tables-reader.helper";
 import { AppwritePersonalLedger } from "./personal-ledger.server";
+import { createPersonalExpense, editPersonalExpense } from "./product-commands.server";
+import { personalExpenseCreateInput, personalExpenseEditInput } from "./personal-command-input.server";
 
 const OWNER = userId("u_personal_owner");
 const NOW = isoInstant("2026-12-06T06:00:00.000Z");
@@ -29,6 +31,41 @@ beforeEach(() => {
 });
 
 describe("Appwrite Personal ledger", () => {
+  it("projects trusted command fields, validates Card ownership, and preserves the historical snapshot", async () => {
+    const peer = userId("u_peer");
+    const row = { $id: "c_owner", ownerId: OWNER, name: "Private transit card", design: "red", type: "credit", status: "active", version: 1, createdAt: NOW, updatedAt: NOW };
+    reader.seed("cards", [
+      row,
+      { ...row, $id: "c_peer", ownerId: peer, name: "Peer card" },
+      { ...row, $id: "c_archived", status: "archived", archivedAt: NOW },
+    ]);
+    const actions = personalActionsForOwner(ledger(), OWNER, () => NOW);
+    const context = { personalActions: actions } as Parameters<typeof createPersonalExpense>[0];
+    const form = { name: "Lunch", date: "2026-12-05", amount: "12.50" };
+    const submit = (selectedCardId: string, commandId: string) =>
+      createPersonalExpense(context, personalExpenseCreateInput.parse({ ...form, selectedCardId, commandId }));
+    await expect(submit("c_peer", "foreign")).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await expect(submit("c_archived", "archived")).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await submit("c_owner", "personal-card-create");
+    await submit("c_owner", "personal-card-create");
+    await expect(submit("c_peer", "personal-card-create")).rejects.toMatchObject({ code: "IDEMPOTENCY_KEY_REUSED" });
+    const month = calendarMonth("2026-12");
+    const [entry] = (await actions.getMonth(month)).personalExpenses;
+    expect(entry.card).toMatchObject({ name: row.name, cardId: row.$id, type: row.type });
+    reader.seed("cards", [{ ...row, name: "Renamed", status: "archived", archivedAt: NOW }]);
+    await editPersonalExpense(context, personalExpenseEditInput.parse({
+      ...form, id: entry.id, revision: 1, name: "Updated lunch", commandId: "legacy-personal-edit",
+    }));
+    const [revised] = (await actions.getMonth(month)).personalExpenses;
+    expect(revised).toMatchObject({ name: "Updated lunch", card: { name: row.name }, revision: 2 });
+    await expect(ledger(peer).readMonth(peer, month, expenseDate("2026-12-06"))).resolves.toMatchObject({ personalExpenses: [] });
+    await editPersonalExpense(context, personalExpenseEditInput.parse({
+      ...form, id: entry.id, revision: 2, selectedCardId: null, commandId: "personal-card-clear",
+    }));
+    expect((await actions.getMonth(month)).personalExpenses[0]?.card).toBeUndefined();
+    expect(reader.table("expenses")).toEqual([]);
+  });
+
   it("replays an identical private expense create and rejects a reused key with changed intent", async () => {
     const service = ledger();
     const command = commandId("personal-create-one");

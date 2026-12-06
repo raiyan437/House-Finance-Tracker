@@ -238,9 +238,9 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
       const membership = fromMembershipRecord(membershipRaw, membershipRecordKey);
       if (
         membership.status !== "active" ||
-        (actorId !== current.creatorId && membership.role !== "leader")
+        (membership.role !== "leader" && (input.expense.deletedAt || actorId !== current.creatorId))
       ) {
-        throw new ApplicationError("CONFLICT", "Expense edit permission changed before save.");
+        throw new ApplicationError("CONFLICT", "Expense permissions changed before save.");
       }
       if ((additions.length > 0 || removals.length > 0) && actorId !== current.creatorId) {
         throw new ApplicationError("RECEIPT_PRIVATE_ACCESS_FORBIDDEN", "Only the Expense creator may manage Receipts.");

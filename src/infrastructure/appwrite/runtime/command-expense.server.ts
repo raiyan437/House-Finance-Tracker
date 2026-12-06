@@ -9,7 +9,7 @@ import { assertExpenseDateWithinEntryWindow, expenseDateWindowAt } from "@/domai
 import { isBackdatedAfterSettlement, latestConfirmedSettlementBefore } from "@/domain/expenses/backdated-expense-policy";
 import { assertConfirmedSettlementFinancialChangeAllowed, latestConfirmedSettlementAt } from "@/domain/expenses/confirmed-settlement-financial-lock";
 import { assertFormerMemberChangeAllowed, assertLegacyPercentageChangeAllowed, expenseFinancialFingerprintsEqual } from "@/domain/expenses/expense-financial-fingerprint";
-import { assertCanEditExpense, getExpensePermissions } from "@/domain/permissions/expense-permissions";
+import { assertCanDeleteExpense, assertCanEditExpense, getExpensePermissions } from "@/domain/permissions/expense-permissions";
 
 import { mapCard, mapExpense, mapHousehold, mapPrivateExpenseCard, mapSettlement } from "../reads/mappers.server";
 import { runCommandTransaction } from "./tx-runner.server";
@@ -169,13 +169,14 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
           throw new ApplicationError("CONFLICT", "Expense identity, revision, or audit metadata is inconsistent.");
         }
         await this.context.getAliveHousehold(tables, String(current.householdId));
-        const memberships = await this.context.householdMemberships(tables, String(current.householdId));
-        const permissions = getExpensePermissions(current.householdId, actorId, current.creatorId, memberships);
-        assertCanEditExpense(permissions);
-        this.context.assertExpenseParticipants(proposed, memberships, false);
-
         const guards = new CommandGuardEngine(tablesDB, tx, proposed.updatedAt);
         await guards.touch("financial", String(current.householdId));
+        const memberships = await this.context.householdMemberships(tables, String(current.householdId));
+        const permissions = getExpensePermissions(current.householdId, actorId, current.creatorId, memberships);
+        if (proposed.deletedAt) assertCanDeleteExpense(permissions);
+        else assertCanEditExpense(permissions);
+        this.context.assertExpenseParticipants(proposed, memberships, false);
+
         const scope = [Query.equal("householdId", String(current.householdId))];
         const [expenseRows, settlementRows, existingSnapshotRaw, carried] = await Promise.all([
           tables.listRows(TABLE.expenses, scope),

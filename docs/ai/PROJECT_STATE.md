@@ -1,5 +1,9 @@
 # Project State
 
+## Local expense controls and background session checks — 2026-12-06
+
+The local candidate restricts Household expense deletion to the current Leader in the shared policy and both persistence transactions. Personal Add and Edit accept an optional active owned Card and retain a private snapshot with the expense. Card removal checks Personal references beside Household references. The Appwrite migration plan adds two optional columns and one index to the existing Personal table. The shell keeps the page and drafts visible while session checks run and skips timer-driven bootstrap requests on the same Dhaka day. The [implementation plan and rollout checklist](work/EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md) cover the combined release. Production activation and schema application await owner instruction.
+
 ## Local Appwrite Free retention repair — 2026-12-06
 
 The local repair includes unpurged expense contributions in financial reads while keeping expired details outside the visible history. A shared financial guard protects reads and commands that overlap a worker commit. The hourly worker uses ID values that survive deletions, confirms both expense backlogs are empty before marking completion, and is independent of signed-in reads. Personal salary uses the Dhaka month boundary. The [repair and rollout plan](work/APPWRITE_FREE_RETENTION_REPAIR_2026-12-06.md) records the local checks and production gates. The live release, schema, plan tier, and production records were left unchanged during local repair.

@@ -1,11 +1,12 @@
 import { z } from "zod";
 import { calendarMonth, type CalendarMonth } from "@/application/analytics/calendar-month";
+import { projectMyCard, type MyCardSummaryView } from "@/application/cards/card-page";
 import { ApplicationError } from "@/application/errors/application-error";
 import { assertExpenseDateWithinEntryWindow, expenseDateWindowAt, type ExpenseDateWindow } from "@/domain/dates/business-calendar";
 import { expenseDate, type ExpenseDate } from "@/domain/dates/expense-date";
 import { parseBdtToPoisha, positivePoisha, type Poisha, type PositivePoisha } from "@/domain/money/poisha";
-import type { Expense } from "@/domain/records/domain-records";
-import type { CommandId, ExpenseId, UserId } from "@/domain/shared/identifiers";
+import type { Card, Expense } from "@/domain/records/domain-records";
+import { cardId, type CardId, type CommandId, type ExpenseId, type UserId } from "@/domain/shared/identifiers";
 import type { IsoInstant } from "@/domain/shared/instant";
 
 function validInput(parse: () => unknown): boolean {
@@ -27,6 +28,7 @@ export const personalExpenseForm = z.strictObject({
     (amount) => validInput(() => positivePoisha(parseBdtToPoisha(amount))),
     "Enter an amount above zero with up to two decimal places.",
   ),
+  selectedCardId: z.string().min(1).max(36).regex(/^[A-Za-z0-9._-]+$/).nullable().optional(),
 });
 
 export const salaryForm = z.strictObject({
@@ -45,10 +47,28 @@ export interface PersonalExpenseFields {
   readonly amount: PositivePoisha;
 }
 
+export type PersonalExpenseWrite = PersonalExpenseFields & Readonly<{ selectedCardId?: CardId | null }>;
+
 export interface PersonalExpense extends PersonalExpenseFields {
   readonly id: string;
   readonly createdAt: IsoInstant;
   readonly revision: number;
+  readonly card?: MyCardSummaryView;
+}
+
+export async function resolvePersonalExpenseCard(
+  ownerId: UserId,
+  selectedCardId: CardId | null | undefined,
+  saved: MyCardSummaryView | undefined,
+  readCard: (id: CardId) => Promise<Card | undefined>,
+): Promise<MyCardSummaryView | undefined> {
+  if (selectedCardId === undefined || selectedCardId === saved?.cardId) return saved;
+  if (selectedCardId === null) return undefined;
+  const card = await readCard(selectedCardId);
+  if (!card || card.ownerId !== ownerId || card.archivedAt) {
+    throw new ApplicationError("INVALID_INPUT", "This card is unavailable. Choose another card or No card.");
+  }
+  return projectMyCard(card);
 }
 
 export interface PersonalSalary {
@@ -89,8 +109,8 @@ export interface PersonalLedgerRepository {
   readMonth(ownerId: UserId, month: CalendarMonth, latest: ExpenseDate): Promise<PersonalMonthSource>;
   expireExpenses?(ownerId: UserId, cutoff: ExpenseDate): Promise<void>;
   saveSalary(ownerId: UserId, month: CalendarMonth, amount: Poisha | null, revision: number, now: IsoInstant, commandId?: CommandId): Promise<void>;
-  createExpense(ownerId: UserId, entry: PersonalExpenseFields, now: IsoInstant, commandId?: CommandId): Promise<void>;
-  updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseFields, now: IsoInstant, commandId?: CommandId): Promise<void>;
+  createExpense(ownerId: UserId, entry: PersonalExpenseWrite, now: IsoInstant, commandId?: CommandId): Promise<void>;
+  updateExpense(ownerId: UserId, target: PersonalExpenseTarget, entry: PersonalExpenseWrite, now: IsoInstant, commandId?: CommandId): Promise<void>;
   removeExpense(ownerId: UserId, target: PersonalExpenseTarget, now: IsoInstant, commandId?: CommandId): Promise<void>;
 }
 
@@ -141,9 +161,14 @@ export interface PersonalActions {
   removeExpense(target: PersonalExpenseTarget, commandId?: CommandId): Promise<void>;
 }
 
-function expenseFields(input: PersonalExpenseInput): PersonalExpenseFields {
+function expenseFields(input: PersonalExpenseInput): PersonalExpenseWrite {
   const values = personalExpenseForm.parse(input);
-  return { name: values.name, date: expenseDate(values.date), amount: positivePoisha(parseBdtToPoisha(values.amount)) };
+  return {
+    name: values.name,
+    date: expenseDate(values.date),
+    amount: positivePoisha(parseBdtToPoisha(values.amount)),
+    selectedCardId: values.selectedCardId == null ? values.selectedCardId : cardId(values.selectedCardId),
+  };
 }
 
 export function personalActionsForOwner(repository: PersonalLedgerRepository, ownerId: UserId, now: () => IsoInstant): PersonalActions {
