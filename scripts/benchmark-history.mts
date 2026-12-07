@@ -16,12 +16,15 @@ import {
   localCalendarMonthFromInstant,
 } from "../src/application/analytics/calendar-month";
 import { serializeWithBigInt } from "../src/application/transport/json-bigint";
-import { IndexedDbRepositories } from "../src/infrastructure/indexeddb/repositories";
+import { IndexedDbExpenseRepository, IndexedDbRepositories } from "../src/infrastructure/indexeddb/repositories";
 import { createAppwriteReadRepositories } from "../src/infrastructure/appwrite/reads/read-repositories.server";
 import { createTablesReader } from "../src/infrastructure/appwrite/reads/tables.server";
 import { createInMemoryTablesDB } from "../src/infrastructure/appwrite/reads/in-memory-tables-reader.helper";
 import { SEEDED_USER_IDS } from "../src/infrastructure/indexeddb/seed";
 import { isoInstant } from "../src/domain/shared/instant";
+import { expenseDateWindowAt } from "../src/domain/dates/business-calendar";
+import { toBalanceExpense, type Expense } from "../src/domain/records/domain-records";
+import type { HouseholdId } from "../src/domain/shared/identifiers";
 import {
   historyFixture,
   localHistory,
@@ -30,7 +33,7 @@ import {
 import { projectExpenseView } from "../src/application/services/expense-projection";
 import { indexConfirmedSettlementHistory } from "../src/domain/expenses/confirmed-settlement-history";
 
-const SAMPLES = 9;
+const SAMPLES = 30;
 const WARMUPS = 2;
 const MONTH = calendarMonth("2026-08");
 const ACTOR = SEEDED_USER_IDS.raiyan;
@@ -43,6 +46,26 @@ const values: ApplicationValues = {
     throw new Error("The benchmark cannot generate writes.");
   },
 };
+const window = expenseDateWindowAt(values.now());
+const isVisible = ({ expenseDate }: Expense) =>
+  expenseDate >= window.earliestAllowedDate && expenseDate <= window.latestAllowedDate;
+
+// Keep expired rows in the synthetic ledger to represent a pending provider purge.
+// The local reference applies the same visible window while projecting the full ledger.
+class ReferenceExpenses extends IndexedDbExpenseRepository {
+  override async listHouseholdHistory(household: HouseholdId) {
+    return (await super.listHouseholdHistory(household)).filter(isVisible);
+  }
+
+  override async readHouseholdLedger(household: HouseholdId) {
+    const ledger = await super.readHouseholdLedger(household);
+    return {
+      ...ledger,
+      expenses: ledger.expenses.filter(isVisible),
+      balanceExpenses: ledger.expenses.map(toBalanceExpense),
+    };
+  }
+}
 const atomic = new Proxy({} as AtomicApplicationPersistence, {
   get: () => () => {
     throw new Error("The benchmark cannot issue commands.");
@@ -102,6 +125,7 @@ function meteredProvider(fixture: ReturnType<typeof historyFixture>) {
     createTablesReader(readOnly as unknown as TablesDB),
     ACTOR,
     "benchmark@local.test",
+    { now: values.now },
   );
   return {
     app: application(repositories),
@@ -117,6 +141,7 @@ function operations(
   fixture: ReturnType<typeof historyFixture>,
 ): Record<string, Operation> {
   const household = fixture.household.householdId;
+  const visibleExpenses = fixture.expenses.filter(isVisible);
   return {
     dashboard: async (app) => {
       const view = await app.analytics.getDashboard(household, MONTH);
@@ -145,7 +170,7 @@ function operations(
       const views = await app.expenses.listHouseholdExpenses(household, true);
       assert.equal(
         views.length,
-        fixture.expenses.length,
+        visibleExpenses.length,
         "Retained history must be complete.",
       );
       for (const view of views) {
@@ -183,7 +208,10 @@ for (const years of [1, 5, 10] as const) {
   const fixture = historyFixture(years);
   const local = await localHistory(fixture);
   try {
-    const localApp = application(new IndexedDbRepositories(local.db));
+    const localApp = application({
+      ...new IndexedDbRepositories(local.db),
+      expenses: new ReferenceExpenses(local.db),
+    });
     const provider = meteredProvider(fixture);
     for (const [operation, run] of Object.entries(operations(fixture))) {
       const reference = canonical(await run(localApp));
@@ -218,8 +246,8 @@ for (const years of [1, 5, 10] as const) {
             expectedTraffic = traffic;
             assert.equal(
               traffic.byTable.expenses.rows,
-              fixture.expenses.length,
-              "Every financial row was read.",
+              operation === "expenseHistory" ? fixture.expenses.filter(isVisible).length : fixture.expenses.length,
+              "History reads the visible window and financial projections read the full ledger.",
             );
           }
           if (sample >= 0) samples.push(elapsed);

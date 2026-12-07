@@ -227,10 +227,6 @@ class AppwriteExpenseRepository implements ExpenseRepository {
     }
     throw new ApplicationError("PERSISTENCE_FAILURE", "Household balances changed while loading. Please try again.");
   }
-  async listActiveForBalances(householdIdValue: HouseholdId) {
-    const rows = await this.tables.listRows(TABLE.expenses, [Query.equal("householdId", String(householdIdValue))]);
-    return rows.map(mapExpense).filter((expense) => !expense.deletedAt);
-  }
   /** Owner-private by construction: a non-owner receives `undefined`, never row contents. */
   async getPrivateCardSnapshot(expenseIdValue: ExpenseId, ownerId: UserId) {
     const row = await this.tables.getRow(TABLE.expenseCardPrivateDetails, expenseIdValue);

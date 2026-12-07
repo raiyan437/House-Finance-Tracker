@@ -1461,7 +1461,12 @@ describe("Phase 4 IndexedDB local persistence", () => {
     await db.put("expenses", toExpenseRecord({ ...expense, updatedAt: now, deletedAt: now, deletedByUserId: SEEDED_USER_IDS.raiyan }));
     expect((await repositories.memberships.listByHousehold(SEEDED_HOUSEHOLD_ID)).find((item) => item.userId === SEEDED_USER_IDS.sarah)?.status).toBe("former");
     expect((await repositories.expenses.listHouseholdHistory(SEEDED_HOUSEHOLD_ID)).find((item) => item.expenseId === expense.expenseId)?.deletedAt).toBe(now);
-    expect(await repositories.expenses.listActiveForBalances(SEEDED_HOUSEHOLD_ID)).toHaveLength(1);
+    const { expenses, carried } = await repositories.expenses.readHouseholdLedger!(SEEDED_HOUSEHOLD_ID);
+    const memberships = await repositories.memberships.listByHousehold(SEEDED_HOUSEHOLD_ID);
+    const balances = (items: readonly Expense[]) => calculateHouseholdBalances(
+      SEEDED_HOUSEHOLD_ID, memberships, items.map(toBalanceExpense), [], carried,
+    );
+    expect(balances(expenses)).toEqual(balances(expenses.filter((item) => item.expenseId !== expense.expenseId)));
     db.close(); await deleteLocalDatabase(name);
   });
 

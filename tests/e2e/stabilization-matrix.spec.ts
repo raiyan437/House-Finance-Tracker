@@ -17,6 +17,7 @@ const routes = [
   ["/expenses/new", "Add Expense"],
   ["/expenses/expense-groceries", "Groceries"],
   ["/settlements", "Settlements"],
+  ["/personal", "Personal"],
   ["/cards", "My Cards"],
   ["/household", "Household"],
   ["/reports/monthly?month=2026-08", "Monthly Report"],
@@ -24,28 +25,30 @@ const routes = [
   ["/notifications", "Notifications"],
 ] as const;
 
-test("all main screens remain usable across the Phase 12 responsive matrix", async ({ page }) => {
-  test.setTimeout(120_000);
-  const runtimeErrors: string[] = [];
-  page.on("console", (message) => {
-    if (message.type() === "error") runtimeErrors.push(message.text());
-  });
-  page.on("pageerror", (error) => runtimeErrors.push(error.message));
+for (const viewport of viewports) {
+  test(`all main screens remain usable at ${viewport.width}px`, async ({ page }) => {
+    test.setTimeout(90_000);
+    const runtimeErrors: string[] = [];
+    page.on("console", (message) => {
+      if (message.type() === "error") runtimeErrors.push(message.text());
+    });
+    page.on("pageerror", (error) => runtimeErrors.push(error.message));
 
-  for (const viewport of viewports) {
     await page.setViewportSize(viewport);
     for (const [path, heading] of routes) {
       await page.goto(path);
       await expect(page.locator('[data-slot="app-shell"]')).toHaveAttribute("data-runtime-state", "ready");
       await expect(page.locator("main").getByRole("heading", { name: heading, exact: true })).toBeVisible();
-      expect(await page.evaluate(() => ({
+      const { documentOverflow, bodyOverflow } = await page.evaluate(() => ({
         documentOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
         bodyOverflow: document.body.scrollWidth - document.body.clientWidth,
-      })), `${path} at ${viewport.width}px`).toEqual({ documentOverflow: 0, bodyOverflow: 0 });
+      }));
+      expect(documentOverflow, `${path} document at ${viewport.width}px`).toBeLessThanOrEqual(0);
+      expect(bodyOverflow, `${path} body at ${viewport.width}px`).toBeLessThanOrEqual(0);
     }
-  }
-  expect(runtimeErrors).toEqual([]);
-});
+    expect(runtimeErrors).toEqual([]);
+  });
+}
 
 for (const viewport of [viewports[0], viewports[5]]) {
   test(`all main screens have no serious or critical Axe findings at ${viewport.width}px`, async ({ page }) => {

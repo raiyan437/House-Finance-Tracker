@@ -1,5 +1,10 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { NextRequest } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TablesDB } from "node-appwrite";
+import { GET as getPersonal } from "@/app/api/app/personal/route";
+import { POST as postPersonalExpense } from "@/app/api/app/personal-expense-create/route";
+import { POST as postPersonalExpenseEdit } from "@/app/api/app/personal-expense-edit/route";
+import { parseWithBigInt } from "@/application/transport/json-bigint";
 import { commandId, userId } from "@/domain/shared/identifiers";
 import { calendarMonth } from "@/application/analytics/calendar-month";
 import { personalActionsForOwner } from "@/application/personal/personal-ledger";
@@ -8,8 +13,11 @@ import { positivePoisha } from "@/domain/money/poisha";
 import { isoInstant } from "@/domain/shared/instant";
 import { createInMemoryTablesDB, InMemoryTablesReader } from "../reads/in-memory-tables-reader.helper";
 import { AppwritePersonalLedger } from "./personal-ledger.server";
+import * as productContext from "./context.server";
 import { createPersonalExpense, editPersonalExpense } from "./product-commands.server";
 import { personalExpenseCreateInput, personalExpenseEditInput } from "./personal-command-input.server";
+
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => ({ value: "fixture-session" }) }) }));
 
 const OWNER = userId("u_personal_owner");
 const NOW = isoInstant("2026-12-06T06:00:00.000Z");
@@ -137,5 +145,68 @@ describe("Appwrite Personal ledger", () => {
     expect(reader.table("personal_salaries")).toEqual([expect.objectContaining({ month: "2026-12", amountPoisha: "100000" })]);
     const future = ledger().saveSalary(OWNER, calendarMonth("2027-01"), amount, 0, rollover, commandId("future-salary"));
     await expect(future).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  });
+});
+
+describe("Appwrite Personal expense routes", () => {
+  const origin = "https://hft.test";
+  const now = isoInstant("2026-12-07T06:00:00.000Z");
+  const form = { name: "Private purchase", date: "2026-12-07", amount: "620" };
+
+  function post(path: string, body: object) {
+    return new NextRequest(`${origin}/api/app/${path}`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  beforeEach(() => {
+    vi.stubEnv("HFT_APP_ORIGIN", origin);
+    vi.stubEnv("HFT_APPWRITE_ENDPOINT", "https://provider.invalid/v1");
+    vi.stubEnv("HFT_APPWRITE_PROJECT_ID", "test-project");
+    vi.stubEnv("HFT_APPWRITE_RUNTIME_API_KEY", "fixture-runtime-key");
+    vi.stubEnv("HFT_AUTH_HMAC_SECRET", "fixture-hmac-key");
+    vi.spyOn(productContext, "resolveTrustedActor").mockResolvedValue({
+      status: "authenticated", userId: OWNER, email: "owner@example.test",
+    });
+    vi.spyOn(productContext, "buildProductRequestContext").mockReturnValue({
+      personalActions: personalActionsForOwner(ledger(), OWNER, () => now),
+    } as productContext.ProductRequestContext);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  it("saves a cardless expense from the submitted form and counts it once on retry", async () => {
+    const payload = { ...form, commandId: "personal-route-create" };
+    expect((await postPersonalExpense(post("personal-expense-create", payload))).status).toBe(200);
+    expect((await postPersonalExpense(post("personal-expense-create", { ...payload, selectedCardId: null }))).status).toBe(200);
+
+    const response = await getPersonal(new NextRequest(`${origin}/api/app/personal?month=2026-12`));
+    expect(response.status).toBe(200);
+    expect(parseWithBigInt(await response.text())).toMatchObject({
+      data: {
+        personalExpenses: [{ name: form.name, date: form.date, amount: 62_000, revision: 1 }],
+        personalTotal: BigInt(62_000),
+      },
+    });
+    expect(reader.table("command_outcomes")).toHaveLength(1);
+  });
+
+  it("edits an existing cardless expense using the submitted ID and revision", async () => {
+    const id = "pe_existing";
+    reader.seed("personal_expenses", [{
+      $id: id, ownerId: OWNER, expenseDate: form.date, name: "Previous name",
+      amountPoisha: "58000", revision: 1, createdAt: now, updatedAt: now,
+    }]);
+
+    const request = post("personal-expense-edit", { ...form, id, revision: 1, commandId: "personal-route-edit" });
+    expect((await postPersonalExpenseEdit(request)).status).toBe(200);
+    expect(reader.table("personal_expenses")).toEqual([
+      expect.objectContaining({ $id: id, ownerId: OWNER, name: form.name, amountPoisha: "62000", revision: 2 }),
+    ]);
   });
 });

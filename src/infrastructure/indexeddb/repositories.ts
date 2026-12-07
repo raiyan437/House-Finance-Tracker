@@ -154,7 +154,6 @@ export class IndexedDbExpenseRepository implements ExpenseRepository {
     await tx.done;
     return { expenses: expenses.map((item) => fromExpenseRecord(item, item.id)), carried: fromCarriedExpenseBalances(carried) };
   }
-  async listActiveForBalances(household: HouseholdId) { return (await this.listHouseholdHistory(household)).filter((item) => !item.deletedAt); }
   async getPrivateCardSnapshot(id: ExpenseId, owner: UserId) { const raw = await (await database(this.source)).get("expenseCardPrivateDetails", id); if (!raw || raw.ownerId !== owner) return undefined; return fromPrivateCardRecord(raw, id); }
 }
 

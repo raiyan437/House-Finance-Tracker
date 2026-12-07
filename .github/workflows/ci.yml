@@ -24,9 +24,9 @@ jobs:
       - run: npm ci --include=dev
       - run: npx playwright install --with-deps chromium firefox webkit
       # Development composition exposes only local fixture identity controls.
-      # Chromium runs every selected spec; Firefox/WebKit run the tagged core journeys.
-      - name: Household, Expense, Personal, Settlement, Card, mobile layout, and glass navigation journeys
-        run: npx playwright test tests/e2e/household-onboarding.spec.ts tests/e2e/household-management.spec.ts tests/e2e/expenses.spec.ts tests/e2e/personal.spec.ts tests/e2e/settlements.spec.ts tests/e2e/cards.spec.ts tests/e2e/ui-redesign.spec.ts tests/e2e/mobile-layout.spec.ts tests/e2e/glass-navigation.spec.ts --workers=2 --retries=0
+      # Chromium runs every local spec; Firefox/WebKit run the tagged core journeys.
+      - name: Local regression and cross-browser core journeys
+        run: npx playwright test --workers=2 --retries=0
       - name: Upload browser failure artifacts
         if: failure()
         uses: actions/upload-artifact@v4
@@ -51,8 +51,8 @@ jobs:
       - run: npm ci --include=dev
       - run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run build:appwrite
-      # Every API operation is intercepted with fixtures: no production credentials or mutations.
-      - run: npx playwright test tests/e2e/session-resilience.spec.ts --workers=2 --retries=0
+      # Authenticated API calls are intercepted. Anonymous cases exercise the built app directly.
+      - run: npx playwright test --workers=2 --retries=0
 
   verify:
     runs-on: ubuntu-latest

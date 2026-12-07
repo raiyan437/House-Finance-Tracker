@@ -65,8 +65,10 @@ test("Profile layout remains aligned, equal-height, responsive, and accessible",
     const saveBox = await save.boundingBox();
     expect(inputBox).not.toBeNull();
     expect(saveBox).not.toBeNull();
-    expect(inputBox!.height).toBeGreaterThanOrEqual(44);
-    expect(saveBox!.height).toBeGreaterThanOrEqual(44);
+    // Firefox geometry can report a 44px control fractionally below 44.
+    const minimumHeight = 44 - 0.01;
+    expect(inputBox!.height).toBeGreaterThanOrEqual(minimumHeight);
+    expect(saveBox!.height).toBeGreaterThanOrEqual(minimumHeight);
     expect(inputBox!.x).toBeGreaterThanOrEqual(0);
     expect(inputBox!.x + inputBox!.width).toBeLessThanOrEqual(viewport.width);
     expect(saveBox!.x + saveBox!.width).toBeLessThanOrEqual(viewport.width);

@@ -1,5 +1,13 @@
 # AI Lessons
 
+## 2026-12-06 — Read-path optimization and release checks
+
+- Build static row validators once per module. Keep the same rules and typed error boundary, and use synthetic adapter parity to measure mapping separately from provider network latency.
+- An IndexedDB helper that receives a store from a transaction must accommodate the caller's full store tuple. A passing runtime test does not substitute for the independent TypeScript gate used by the Appwrite package build.
+- Keep the synthetic financial ledger and its visible retention window explicit in benchmark fixtures. Pass the same clock to the application and the provider adapter, and assert row counts separately for financial and visible reads.
+- Choose browser suites by composition. Preserve a first-failure trace even on zero-retry runs and keep the hosted authenticated smoke suite opt-in.
+- Budget native browser startup and seeded IndexedDB fixture setup separately from the test body. An overflow check should reject positive overflow, and a geometry assertion should allow for an engine's fractional-pixel rounding.
+
 ## 2026-12-06 — Background checks and private Personal Cards
 
 - A background session check can blank the visible route without a browser navigation. Keep data and focus mounted, retain the command gate, and reuse the ready state when a successful check returns the same bootstrap data.

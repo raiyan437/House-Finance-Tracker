@@ -1,4 +1,5 @@
 import { daysInCalendarMonth, type CalendarMonth } from "@/application/analytics/calendar-month";
+import type { IDBPObjectStore, StoreNames } from "idb";
 import { ApplicationError } from "@/application/errors/application-error";
 import { resolvePersonalExpenseCard, type PersonalExpenseWrite, type PersonalExpenseTarget, type PersonalLedgerRepository, type PersonalMonthSource } from "@/application/personal/personal-ledger";
 import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
@@ -11,6 +12,7 @@ import type { DatabaseSource } from "./database";
 import { EXPENSE_RETENTION_CUTOFF_KEY } from "./expense-retention";
 import { activeMembershipUserKey } from "./keys";
 import { fromCardRecord, fromExpenseRecord, fromHouseholdRecord, fromMembershipRecord } from "./mappers";
+import type { HouseFinanceDatabase } from "./records";
 
 function dateRange(owner: string, month: CalendarMonth, latest: ExpenseDate): IDBKeyRange {
   const lastDay = `${month}-${daysInCalendarMonth(month)}`;
@@ -160,8 +162,11 @@ export class IndexedDbPersonalLedger implements PersonalLedgerRepository {
   }
 }
 
-export async function hasPersonalExpenseCard(
-  store: import("idb").IDBPObjectStore<import("./records").HouseFinanceDatabase, ArrayLike<"personalExpenses">, "personalExpenses", "readonly" | "readwrite">,
+export async function hasPersonalExpenseCard<
+  Stores extends ArrayLike<StoreNames<HouseFinanceDatabase>>,
+  Mode extends "readonly" | "readwrite",
+>(
+  store: IDBPObjectStore<HouseFinanceDatabase, Stores, "personalExpenses", Mode>,
   ownerId: UserId,
   cardId: CardId,
 ): Promise<boolean> {

@@ -371,7 +371,7 @@ test("creates, edits, reloads, and lists semantic icons with append-only plain-t
   await selectExpenseDate(page, "2026-08-18");
   await page.getByRole("button", { name: "Create Expense" }).click();
 
-  await expect(page).toHaveURL(/\/expenses\//u);
+  await expect(page).toHaveURL(/\/expenses\/(?!new$)[^/?#]+$/u);
   await expect(page.getByRole("heading", { name: "Cat supplies" })).toBeVisible();
   await expect(page.getByRole("img", { name: "Pet category" })).toBeVisible();
   const comments = page.getByRole("heading", { name: "Comments (0)" }).locator("..");

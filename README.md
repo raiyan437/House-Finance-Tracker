@@ -1,12 +1,10 @@
 # House Finance Tracker
 
-The 2026-10-14 mobile/glass/loading UI release is live on production as `36ad2ef` / deployment `6acfb7f47d0ef44a34f5`. It preserves the original colors and financial behavior. See [the release record](docs/ai/work/PRODUCTION_UI_RELEASE_2026-10-14.md) for live acceptance, preservation and rollback evidence.
-
 Private shared household expense tracking with exact integer-poisha financials, implemented through Raiyan's AIDOS workflow.
 
 ## Current status
 
-House Finance Tracker is released on the full Appwrite composition at [house-finance-tracker.appwrite.network](https://house-finance-tracker.appwrite.network). The 2026-12-05 release adds Multiple Expense with item assignments persisted on one parent Expense, plus a required Signup Display Name. The public origin serves Appwrite deployment `6b1438a3922a45087765`; release checks and live route evidence are in [current project state](docs/ai/PROJECT_STATE.md) and [the active plan](docs/ai/work/ACTIVE_PLAN.md). Additive Schema V10 stores an optional Multiple Expense item source on the existing parent Expense row; older Single Expense records need no backfill. Every active member may view available Receipts on same-Household Expenses while upload/removal remains creator-only. Expense categories use twelve persisted semantic values through a compact, accessible icon-only selector; the v1.5 additions are `electricity` and `loan`, while historical keys remain unchanged. Financial, Settlement, Receipt retention/quota, avatar, authentication, and Household rules remain unchanged.
+The production app runs on Appwrite. Local development uses IndexedDB and fixture identities. The current release, pending candidate, and rollout checks are recorded together. [Production app](https://house-finance-tracker.appwrite.network) · [Project state](docs/ai/PROJECT_STATE.md) · [Active plan](docs/ai/work/ACTIVE_PLAN.md)
 
 ## Commands
 
@@ -18,14 +16,16 @@ The accepted redesign and local optimization are recorded in [the optimization v
 - `npm test` - run Vitest and React Testing Library tests.
 - `npm run test:watch` - run unit tests in watch mode.
 - `npm run test:architecture` - enforce source dependency boundaries.
-- `npm run test:e2e` - run the Playwright suites (Chromium plus selected cross-browser smoke/auth/session specs).
-- `npm run benchmark:history` - measure synthetic 1/5/10-year history through the real read/projection paths without credentials. See the [measurements and limits](docs/ai/work/HISTORY_READ_BENCHMARK_2026-10-11.md).
+- `npm run test:e2e` - run all local Playwright specs in Chromium and the selected Firefox and WebKit journeys.
+- `npm run benchmark:history` - measure synthetic 1/5/10-year ledgers and the retained Expense window through the read and projection paths. See [the latest measurements](docs/ai/PROJECT_STATE.md#local-optimization-and-regression--2026-12-06).
 - `npm run build` - create a production build.
 - `npm run r5:receipt-fixtures` - create checksum-pinned Receipt acceptance fixtures outside Git.
 - `npm run r5:decompression-fixture` - create the deterministic decompression-heavy rejection fixture outside Git.
 - `npm run r5:provider-status -- --site <site-id>` - print a sanitized, read-only provider status when the local operator credential has the required scopes.
 
-CI also runs the local critical Household, Expense, Settlement, Card and responsive UI journeys: all selected cases in Chromium and tagged core journeys in Firefox/WebKit. To reproduce, set `APP_COMPOSITION=local` and `HFT_CRITICAL_E2E=1`, leave `PLAYWRIGHT_BASE_URL` unset, and run `npx playwright test tests/e2e/household-onboarding.spec.ts tests/e2e/household-management.spec.ts tests/e2e/expenses.spec.ts tests/e2e/settlements.spec.ts tests/e2e/cards.spec.ts tests/e2e/ui-redesign.spec.ts tests/e2e/mobile-layout.spec.ts tests/e2e/glass-navigation.spec.ts --workers=2 --retries=0`. These fixtures use a fixed browser date and never access a deployed site. CI retains browser failure artifacts for seven days. WebKit uses a separate disposable persistent profile per test for native IndexedDB Blob support; receipt persistence runs on every platform without a Windows skip.
+To reproduce CI’s local browser job, set `APP_COMPOSITION=local` and `HFT_CRITICAL_E2E=1`, leave `PLAYWRIGHT_BASE_URL` unset, and run `npm run test:e2e -- --workers=2 --retries=0`. Chromium runs all local suites. Firefox and WebKit run the tagged core journeys. Local financial fixtures use a fixed browser date and WebKit uses disposable persistent profiles for native IndexedDB Blob writes.
+
+For Appwrite session fixtures and anonymous browser checks, build with `npm run build:appwrite`, then run the same Playwright command with `APP_COMPOSITION=appwrite` and `SESSION_RESILIENCE_E2E=1`. The fixture job uses the local production build. Live authenticated smoke tests require the separate `AUTH_SMOKE=1` opt-in and test credentials. Playwright retains first-failure traces and CI retains local browser failure artifacts for seven days.
 
 ## Dependency boundaries
 

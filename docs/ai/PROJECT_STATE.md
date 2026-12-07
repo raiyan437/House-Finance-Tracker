@@ -1,5 +1,33 @@
 # Project State
 
+## Combined Appwrite predeployment recheck — 2026-12-07
+
+The pending candidate passed both clean lockfile installs and audits, lint, TypeScript, both Node 22 builds, 989 Vitest tests, 250 local browser cases, and 66 Appwrite browser fixture checks. All browser tests ran across the configured Chromium, Firefox, and WebKit selections with zero retries. Personal cardless and Card flows passed against fixtures. Production signed-in acceptance remains part of the rollout.
+
+The Free storage gate passed at 59% usage. Schema V11 has zero drift and the read-only V12 plan proposes only the two nullable Personal Card columns, the owner/Card index, and the metadata update. The old hourly worker still returns HTTP 500. The complete Household balance baseline was stable, with 26 expired Household rows and no expired Personal rows or carry rows. The live Site still builds on push with `npm install` and `npm run build`. The [predeployment record](work/ACTIVE_PLAN.md#completed-predeployment-recheck--combined-appwrite-release-2026-12-07) tracks the required settings, exact-source hosted CI, and staged rollout.
+
+## Production Personal expense saves — 2026-12-07
+
+The public Personal route still serves Appwrite Site `6b146f7b1067e7f4bc72`. Its Add route forwards `commandId` into the strict expense form parser. Edit also forwards `id` and `revision`. Replaying the deployed handlers with a synthetic account reproduced HTTP 503 for both before any expense was written.
+
+The pending release already extracts those fields at the Appwrite command boundary in `40d3524`. The new route regressions verify cardless Add and Edit, read back BDT 620 as exactly 62,000 poisha, and confirm that retrying Add writes one expense and one command outcome. The [combined rollout checklist](work/EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md#combined-release-checklist) includes both regressions for the deployment candidate. A signed-in save on the live Site remains unverified.
+
+## Production Settlements discrepancy — 2026-12-07
+
+A read-only Appwrite reconciliation reproduced a former member’s reported Settle Up recommendation. The confirmed payment preceded departure, and the complete ledger reconciled the former member to exact zero at departure and at the time of the check. The live Site `6b146f7b1067e7f4bc72` excluded older Household expenses while still applying confirmed settlements. Those expenses remained stored because the cleanup cutoff marker was absent and no carry rows existed for the household.
+
+The prepared retention repair read the same snapshot through an in-memory Appwrite adapter. It returned exact zero and no recommendation involving the former member, while preserving the visible expense window. The [incident checkpoint and rollout gate](work/ACTIVE_PLAN.md#completed-read-only-investigation--production-settlements-2026-12-07) record the evidence without account or transaction details.
+
+## Local optimization and regression — 2026-12-06
+
+Appwrite bootstrap resolves Household access once and uses that result for both the account badge and the Household payload. Both compositions use the same session projection. Appwrite row validators are constructed once per module, and the retired balance-specific repository method is removed in favor of the current ledger. The IndexedDB Personal Card reference helper now typechecks inside transactions that also open the Card and Household snapshot stores.
+
+The synthetic history benchmark now uses one fixed Dhaka clock. The 1,800-row provider fixture represents a pending purge and verifies that financial views include the whole ledger while Expense history exposes only the visible window. Over 30 samples, median in-process Dashboard time went from 519.83 ms to 117.43 ms, Monthly Report from 521.19 ms to 112.22 ms, and Settlements from 524.64 ms to 133.14 ms. Provider request counts for those operations were identical. These timings exercise synthetic reads and mapping on the development host and exclude provider network latency.
+
+Both Node 22 production builds and the separate TypeScript check passed. The Appwrite package was 151,622,147 bytes excluding the dev tree and build cache. The isolated app and maintenance Function lockfile installs and audits passed with zero advisories. All 66 Appwrite browser cases passed against the local build, including anonymous Bootstrap and Personal responses that returned HTTP 401 with `Cache-Control: no-store`. The [active plan](work/ACTIVE_PLAN.md#approved-local-optimization-and-regression--2026-12-06) tracks the local browser run and rollout gates.
+
+Local regression completed on 2026-12-07. All 987 Vitest cases and 296 selected local browser cases passed across the broad runs and documented focused replays. The local preview serves `/personal` on port 3100. The candidate is ready for hosted CI and the staged Appwrite rollout. Exact-source hosted CI, fresh Free storage headroom, Schema V12 and live acceptance remain release gates.
+
 ## Local expense controls and background session checks — 2026-12-06
 
 The local Personal form now accepts Cards created in My Cards. The shared validation accepts the opaque identifier generated by IndexedDB, and the Appwrite command schema enforces the provider's row-ID limit. Existing Card records and references require no migration.

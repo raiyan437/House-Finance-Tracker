@@ -70,7 +70,6 @@ export interface ExpenseRepository {
   listHouseholdHistory(householdId: HouseholdId): Promise<readonly Expense[]>;
   listHouseholdDateRange?(householdId: HouseholdId, earliest: ExpenseDate, latest: ExpenseDate): Promise<readonly Expense[]>;
   readHouseholdLedger?(householdId: HouseholdId): Promise<HouseholdExpenseLedger>;
-  listActiveForBalances(householdId: HouseholdId): Promise<readonly Expense[]>;
   getPrivateCardSnapshot(expenseId: ExpenseId, ownerId: UserId): Promise<ExpenseCardPrivateSnapshot | undefined>;
 }
 
