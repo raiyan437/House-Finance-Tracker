@@ -70,7 +70,6 @@ function contextWith(reader: InMemoryTablesReader): ReturnType<typeof buildProdu
     tables: reader,
     dependencies,
     application,
-    ensureCurrentRetention: async () => undefined,
     capabilities: PRODUCTION_R4_CAPABILITIES,
     enforceHouseCodeThrottle: async () => undefined,
   } as unknown as ReturnType<typeof buildProductRequestContext>;
@@ -121,7 +120,10 @@ describe("trusted production request context", () => {
   });
 
   it("assembles the bootstrap projection with session view and no-household state", async () => {
-    const bootstrap = await loadBootstrap(contextWith(new InMemoryTablesReader()));
+    const context = contextWith(new InMemoryTablesReader());
+    const resolveAccess = vi.spyOn(context.application.households, "getCurrentAccessState");
+    const bootstrap = await loadBootstrap(context);
+    expect(resolveAccess).toHaveBeenCalledTimes(1);
     expect(bootstrap.capabilities).toEqual(PRODUCTION_R4_CAPABILITIES);
     // 18:30 UTC is already the next calendar day in Asia/Dhaka.
     expect(bootstrap.businessDate).toBe("2026-08-27");

@@ -12,6 +12,8 @@ import { deleteLocalDatabase, openLocalDatabase } from "./database";
 import { LocalCurrentSession } from "./development-session";
 import { toExpenseRecord, toHouseholdRecord, toMembershipRecord } from "./mappers";
 import { IndexedDbPersonalLedger } from "./personal-ledger";
+import { IndexedDbAtomicApplicationPersistence } from "./atomic-persistence";
+import { IndexedDbCardRepository } from "./repositories";
 import { deterministicSeedData, initializeLocalDatabase, SEEDED_USER_IDS } from "./seed";
 
 const month = calendarMonth("2026-08");
@@ -41,6 +43,34 @@ async function setup(name = `personal-${crypto.randomUUID()}`) {
 }
 
 describe("local Personal ledger", () => {
+  it("retains the private Card label on edits and archives a Card referenced by Personal", async () => {
+    const { db, owner, member, session } = await setup();
+    const cards = new IndexedDbCardRepository(db);
+    const atomic = new IndexedDbAtomicApplicationPersistence(db);
+    const [own, foreign] = deterministicSeedData().cards;
+    await cards.create(own);
+    await cards.create(foreign);
+    const input = { name: "Private transit", date: "2026-09-13", amount: "12.34" };
+    await expect(owner.addExpense({ ...input, selectedCardId: foreign.cardId })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await owner.addExpense({ ...input, selectedCardId: own.cardId });
+    const [expense] = (await owner.getMonth(nextMonth)).personalExpenses;
+    expect(expense.card).toMatchObject({ name: "Daily Debit", cardId: own.cardId });
+    await cards.updateDetails({ ...own, name: "Renamed", updatedAt: instant });
+    await expect(cards.getOwnedRemovalAction(own.cardId, raiyan)).resolves.toBe("archive");
+    await expect(atomic.removeCard({ cardId: own.cardId, ownerId: raiyan, expectedAction: "delete", occurredAt: instant })).rejects.toMatchObject({ code: "CONFLICT" });
+    await expect(atomic.removeCard({ cardId: own.cardId, ownerId: raiyan, expectedAction: "archive", occurredAt: instant })).resolves.toBe("archived");
+    await expect(owner.addExpense({ ...input, selectedCardId: own.cardId })).rejects.toMatchObject({ code: "INVALID_INPUT" });
+    await owner.editExpense(expense, { ...input, name: "Train", selectedCardId: own.cardId });
+    const [revised] = (await owner.getMonth(nextMonth)).personalExpenses;
+    expect(revised.card?.name).toBe("Daily Debit");
+    await session.switchIdentity(john);
+    await expect(member.getMonth(nextMonth)).resolves.toMatchObject({ personalExpenses: [] });
+    await session.switchIdentity(raiyan);
+    await owner.editExpense(revised, { ...input, selectedCardId: null });
+    expect((await owner.getMonth(nextMonth)).personalExpenses[0]?.card).toBeUndefined();
+    expect(await db.count("expenses")).toBe(0);
+  });
+
   it("keeps salary and dated expenses owner-private through edit, month move, and soft removal", async () => {
     const { db, owner, member, session } = await setup();
     await owner.saveSalary(month, { amount: "100.01" }, 0);

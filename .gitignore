@@ -2,6 +2,7 @@
 
 # dependencies
 /node_modules
+/functions/maintenance/node_modules/
 /.pnp
 .pnp.*
 .yarn/*

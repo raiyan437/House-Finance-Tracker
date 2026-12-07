@@ -22,7 +22,7 @@ export class HouseholdAnalyticsApplicationService {
 
   private async source(householdId: HouseholdId): Promise<AnalyticsSourceSnapshot> {
     const actorId = await this.session.getCurrentUserId();
-    const [household, membership, memberships, { expenses, carried }, settlements] = await Promise.all([
+    const [household, membership, memberships, { expenses, balanceExpenses, carried }, settlements] = await Promise.all([
       this.repositories.households.getById(householdId),
       this.repositories.memberships.get(householdId, actorId),
       this.repositories.memberships.listByHousehold(householdId),
@@ -41,7 +41,7 @@ export class HouseholdAnalyticsApplicationService {
     const sheet = calculateHouseholdBalances(
       householdId,
       memberships,
-      expenses.map(toBalanceExpense),
+      balanceExpenses ?? expenses.map(toBalanceExpense),
       settlements,
       carried,
     );

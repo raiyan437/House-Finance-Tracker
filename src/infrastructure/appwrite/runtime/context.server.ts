@@ -5,7 +5,6 @@ import type { ApplicationRepositories, CurrentSession } from "@/application/repo
 import { PRODUCTION_R4_CAPABILITIES, type ProductCapabilities } from "@/application/runtime-capabilities";
 import { HouseFinanceApplication, type ApplicationValues, type Dependencies, type GeneratedIdKind } from "@/application/services/application-services";
 import { userId, type UserId } from "@/domain/shared/identifiers";
-import { ApplicationError } from "@/application/errors/application-error";
 import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
 import { AppwriteCommandPersistence } from "./command-persistence.server";
 import { classifyAccount, ensureProfile, isInvalidSession, AUTH_THROTTLE_RULES } from "../auth/account-service.server";
@@ -23,8 +22,6 @@ import { AppwritePrivateImageStorage } from "./receipt-storage.server";
 import { AvatarOperations } from "./avatar-operations.server";
 import { personalActionsForOwner, type PersonalActions } from "@/application/personal/personal-ledger";
 import { AppwritePersonalLedger } from "./personal-ledger.server";
-import { guardRowId } from "../ids";
-import { isExpenseRetentionCurrent, retainedExpenseDateCutoff, runMaintenance } from "../../../../functions/maintenance/src/main.js";
 
 export interface TrustedActor {
   readonly userId: UserId;
@@ -48,7 +45,6 @@ export interface ProductRequestContext {
   readonly receiptOperations: ReceiptOperations;
   readonly avatarOperations: AvatarOperations;
   /** Authenticated rollover cleanup before returning a newly opened data window. */
-  ensureCurrentRetention(): Promise<void>;
   readonly capabilities: ProductCapabilities;
   /** Opaque HMAC-windowed throttle for house-code lookup/generation reads. */
   enforceHouseCodeThrottle(identityParts: readonly string[]): Promise<void>;
@@ -145,70 +141,11 @@ export function buildProductRequestContext(actor: TrustedActor): ProductRequestC
   const tablesDB = clients.tablesDB();
   const tables = createTablesReader(tablesDB);
   const values = serverApplicationValues();
-  const ensureCurrentRetention = async () => {
-    const now = values.now();
-    const nowDate = new Date(now);
-    const cutoffDate = retainedExpenseDateCutoff(nowDate);
-    if (await isExpenseRetentionCurrent(tablesDB, cutoffDate)) return;
-    const logicalKey = "maintenance:request-trigger";
-    const rowId = guardRowId(logicalKey);
-    const transaction = await tablesDB.createTransaction({ ttl: 60 });
-    const transactionId = String(transaction.$id);
-    let claimed = false;
-    try {
-      let row: Record<string, unknown> | undefined;
-      try {
-        row = await tablesDB.getRow({ databaseId: "hft", tableId: "coordination_guards", rowId, transactionId }) as Record<string, unknown>;
-      } catch (error) {
-        if (Number((error as { code?: unknown })?.code) !== 404) throw error;
-      }
-      if (row && (
-        row.logicalKey !== logicalKey ||
-        !Number.isSafeInteger(Number(row.counter)) ||
-        !Number.isSafeInteger(Number(row.version)) ||
-        Number(row.version) < 1 ||
-        Number(row.version) >= Number.MAX_SAFE_INTEGER
-      )) {
-        throw new Error("The retention request guard is malformed.");
-      }
-      if (!row || Number(row.counter) <= nowDate.getTime()) {
-        const data = row
-          ? { ownerValue: String(actor.userId), counter: nowDate.getTime() + 60_000, version: Number(row.version) + 1 }
-          : { logicalKey, ownerValue: String(actor.userId), counter: nowDate.getTime() + 60_000, version: 1, createdAt: String(now) };
-        if (row) await tablesDB.updateRow({ databaseId: "hft", tableId: "coordination_guards", rowId, data, transactionId });
-        else await tablesDB.createRow({ databaseId: "hft", tableId: "coordination_guards", rowId, data, transactionId });
-        claimed = true;
-      }
-      await tablesDB.updateTransaction({ transactionId, commit: true });
-    } catch (error) {
-      await tablesDB.updateTransaction({ transactionId, rollback: true }).catch(() => undefined);
-      if (Number((error as { code?: unknown })?.code) === 409) return;
-      throw error;
-    }
-    if (!claimed) return;
-    try {
-      await runMaintenance({ tables: tablesDB, storage: clients.storage(), now: nowDate, budgetMs: 8_000 });
-    } catch {
-      throw new ApplicationError("PERSISTENCE_FAILURE", "The current expense window could not be prepared.");
-    }
-  };
   const authSecret = config.value.authSecret;
   const backdatedConfirmationAuthority = createServerBackdatedConfirmationAuthority(authSecret, values.now);
   const commandPersistence = new AppwriteCommandPersistence(tablesDB, backdatedConfirmationAuthority);
   const repositories = createAppwriteReadRepositories(tables, actor.userId, actor.email, {
     now: values.now,
-    readInTransaction: async <T,>(work: (snapshot: TablesReader) => Promise<T>): Promise<T> => {
-      const transaction = await tablesDB.createTransaction({ ttl: 60 });
-      const transactionId = String(transaction.$id);
-      try {
-        const result = await work(createTablesReader(tablesDB, { transactionId }));
-        await tablesDB.updateTransaction({ transactionId, commit: true });
-        return result;
-      } catch (error) {
-        await tablesDB.updateTransaction({ transactionId, rollback: true }).catch(() => undefined);
-        throw error;
-      }
-    },
   });
   const dependencies: Dependencies = {
     repositories: repositories as unknown as ApplicationRepositories,
@@ -240,7 +177,6 @@ export function buildProductRequestContext(actor: TrustedActor): ProductRequestC
     personalActions,
     receiptOperations,
     avatarOperations,
-    ensureCurrentRetention,
     capabilities: PRODUCTION_R4_CAPABILITIES,
     enforceHouseCodeThrottle: async (identityParts: readonly string[]) => {
       if (!authSecret) {

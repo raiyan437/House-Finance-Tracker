@@ -16,6 +16,7 @@ import {
   type NotificationApplicationActions,
 } from "@/presentation/runtime/application-runtime-context";
 import { localCalendarMonthFromInstant } from "@/application/analytics/calendar-month";
+import { projectCurrentSession } from "@/application/session/current-session-view";
 import {
   DevelopmentToolsProvider,
   type DevelopmentIdentityOption,
@@ -99,19 +100,8 @@ async function loadSessionView(
     runtime.application.households.getCurrentAccessState(),
     runtime.application.settlements.countCurrentUserSettlementActions(),
   ]);
-  const isLeader = household.status === "active-leader";
-  const isMember = household.status === "active-member";
-
   return Object.freeze({
-    session: Object.freeze({
-      userId: profile.userId,
-      displayName: profile.displayName,
-      displayEmail: profile.displayEmail,
-      profileVersion: profile.version,
-      roleLabel: isLeader ? "Leader" : isMember ? "Member" : "No active household",
-      settlementActionCount,
-      ...(isLeader || isMember ? { householdName: household.household.name } : {}),
-    }),
+    session: projectCurrentSession(profile, household, settlementActionCount),
     household,
   });
 }

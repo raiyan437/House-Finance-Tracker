@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { CalendarDays, ChevronLeft, ChevronRight, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { calendarMonth, formatCalendarMonth, nextCalendarMonth, previousCalendarMonth, type CalendarMonth } from "@/application/analytics/calendar-month";
+import type { CardPageView } from "@/application/cards/card-page";
 import { EXPENSES_PER_PAGE } from "@/application/expenses/expense-query";
 import { personalMonthInWindow, type PersonalActions, type PersonalExpense, type PersonalMonthView, type PersonalSalary } from "@/application/personal/personal-ledger";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { formatBdt } from "@/presentation/finance/format-bdt";
 import { useApplicationRuntime } from "@/presentation/runtime/application-runtime-context";
 import { PageContainer } from "@/presentation/shell/page-container";
 import { PageHeader } from "@/presentation/shell/page-header";
-import { personalMutationError, PersonalExpenseDialog, SalaryDialog } from "./personal-forms";
+import { personalCardLabel, personalMutationError, PersonalExpenseDialog, SalaryDialog } from "./personal-forms";
 
 type DialogTarget = Readonly<{ trigger: HTMLElement }> & (
   | Readonly<{ kind: "salary"; salary: PersonalSalary | undefined }>
@@ -86,7 +87,7 @@ function MonthlySummary({ view, onEditSalary }: Readonly<{
   );
 }
 
-function MonthEntries({ actions, month, dateWindow }: Readonly<{ actions: PersonalActions; month: CalendarMonth; dateWindow: ExpenseDateWindow }>) {
+function MonthEntries({ actions, month, dateWindow, getMyCards }: Readonly<{ actions: PersonalActions; month: CalendarMonth; dateWindow: ExpenseDateWindow; getMyCards: () => Promise<CardPageView> }>) {
   const [view, setView] = useState<PersonalMonthView | null>();
   const [readRevision, setReadRevision] = useState(0);
   const [dialog, setDialog] = useState<DialogTarget>();
@@ -139,6 +140,7 @@ function MonthEntries({ actions, month, dateWindow }: Readonly<{ actions: Person
                       <div className="min-w-24 flex-1">
                         <p className="break-words font-medium">{entry.name}</p>
                         <time className="text-caption text-text-secondary" dateTime={entry.date}>{formatExpenseDate(entry.date)}</time>
+                        {entry.card ? <p className="break-words text-caption text-text-secondary">{personalCardLabel(entry.card)}</p> : null}
                       </div>
                       <p className="financial-numerals text-sm font-semibold">{formatBdt(entry.amount)}</p>
                       <div className="ml-auto flex shrink-0 gap-1">
@@ -204,7 +206,7 @@ function MonthEntries({ actions, month, dateWindow }: Readonly<{ actions: Person
         }} />
       ) : null}
       {dialog?.kind === "expense" ? (
-        <PersonalExpenseDialog date={defaultDate} dateWindow={dateWindow} entry={dialog.expense} onClose={closeDialog} onConflict={refresh} trigger={dialog.trigger} onSave={async (values) => {
+        <PersonalExpenseDialog date={defaultDate} dateWindow={dateWindow} entry={dialog.expense} getMyCards={getMyCards} onClose={closeDialog} onConflict={refresh} trigger={dialog.trigger} onSave={async (values) => {
           if (dialog.expense) await actions.editExpense(dialog.expense, values);
           else {
             await actions.addExpense(values);
@@ -219,7 +221,7 @@ function MonthEntries({ actions, month, dateWindow }: Readonly<{ actions: Person
   );
 }
 
-function PersonalTracker({ actions }: Readonly<{ actions: PersonalActions }>) {
+function PersonalTracker({ actions, getMyCards }: Readonly<{ actions: PersonalActions; getMyCards: () => Promise<CardPageView> }>) {
   const [dateWindow, setDateWindow] = useState(() => actions.getExpenseDateWindow());
   const [selectedMonth, setSelectedMonth] = useState<CalendarMonth>();
   const currentMonth = calendarMonth(dateWindow.latestAllowedDate.slice(0, 7));
@@ -259,7 +261,7 @@ function PersonalTracker({ actions }: Readonly<{ actions: PersonalActions }>) {
         </div>
         {month !== currentMonth ? <Button onClick={() => setSelectedMonth(undefined)} size="sm" variant="ghost">Current month</Button> : null}
       </div>
-      <MonthEntries actions={actions} dateWindow={dateWindow} key={month} month={month} />
+      <MonthEntries actions={actions} dateWindow={dateWindow} getMyCards={getMyCards} key={month} month={month} />
     </>
   );
 }
@@ -272,7 +274,7 @@ export function PersonalPageClient() {
       {runtime.status === "loading" ? <LoadingState label="Opening Personal" /> : null}
       {runtime.status === "error" ? <ErrorState title="Personal could not be opened" description={runtime.message} onRetry={runtime.retry} /> : null}
       {runtime.status === "ready" && runtime.personalActions ? (
-        <PersonalTracker actions={runtime.personalActions} key={runtime.session.userId} />
+        <PersonalTracker actions={runtime.personalActions} getMyCards={runtime.cardActions.getMyCards} key={runtime.session.userId} />
       ) : null}
     </PageContainer>
   );

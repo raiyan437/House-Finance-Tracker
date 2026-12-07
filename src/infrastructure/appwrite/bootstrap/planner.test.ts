@@ -169,7 +169,7 @@ describe("schema bootstrap planner", () => {
     const expense = TABLES.find((table) => table.id === "expenses")!;
     tables.expenses = { columns: expense.columns.map((column) => column.key).filter((key) => key !== "manualSourceJson") };
     const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 9 }));
-    expect(plan.safeOptionalColumnAdditions).toEqual(SAFE_OPTIONAL_COLUMN_ADDITIONS);
+    expect(plan.safeOptionalColumnAdditions).toEqual(SAFE_OPTIONAL_COLUMN_ADDITIONS.filter((column) => column.toSchemaVersion === 10));
     expect(plan.tables).toEqual([{
       table: expense,
       tableExists: true,
@@ -190,7 +190,7 @@ describe("schema bootstrap planner", () => {
       extraColumns: ["unrecognizedSource"],
     };
     const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 9 }));
-    expect(plan.safeOptionalColumnAdditions).toEqual(SAFE_OPTIONAL_COLUMN_ADDITIONS);
+    expect(plan.safeOptionalColumnAdditions).toEqual(SAFE_OPTIONAL_COLUMN_ADDITIONS.filter((column) => column.toSchemaVersion === 10));
     expect(plan.drifts.join(" ")).toMatch(/expenses\.revision is missing without an approved additive migration/);
     expect(plan.drifts.join(" ")).toMatch(/unmanaged columns: unrecognizedSource/);
   });
@@ -202,6 +202,27 @@ describe("schema bootstrap planner", () => {
     const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 10 }));
     expect(plan.safeOptionalColumnAdditions).toEqual([]);
     expect(plan.drifts.join(" ")).toMatch(/manualSourceJson is missing without an approved additive migration from Schema V10/);
+  });
+
+  it("upgrades Schema V11 by adding only optional Personal Card columns and their index", async () => {
+    const tables = Object.fromEntries(TABLES.map((table) => [table.id, {}]));
+    const personal = TABLES.find((table) => table.id === "personal_expenses")!;
+    const cardColumns = personal.columns.filter(({ key }) => key === "cardId" || key === "cardSnapshotJson");
+    tables.personal_expenses = {
+      columns: personal.columns.filter((column) => !cardColumns.includes(column)).map(({ key }) => key),
+      indexes: personal.indexes.filter(({ key }) => key !== "by_owner_card").map(({ key }) => key),
+    };
+    const plan = await planSchemaApplication(readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: 11 }));
+    expect(plan.drifts).toEqual([]);
+    expect(plan.errors).toEqual([]);
+    expect(plan.safeOptionalColumnAdditions).toHaveLength(2);
+    expect(plan.tables).toEqual([{
+      table: personal,
+      tableExists: true,
+      columns: cardColumns,
+      indexes: [{ key: "by_owner_card", type: "key", columns: ["ownerId", "cardId"] }],
+    }]);
+    expect(plan.createMetadataRow).toBe(true);
   });
 
   it("plans exactly the additive Profile avatar fields and metadata bump from clean Schema V5", async () => {

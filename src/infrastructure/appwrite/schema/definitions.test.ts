@@ -84,7 +84,7 @@ describe("Appwrite schema definitions (approved Schema V11)", () => {
   });
 
   it("exposes a stable schema version and lookup helper", () => {
-    expect(SCHEMA_VERSION).toBe(11);
+    expect(SCHEMA_VERSION).toBe(12);
     expect(tableById("personal_salaries")).toBeDefined();
     expect(tableById("personal_expenses")).toBeDefined();
     expect(tableById("carried_expense_balances")).toBeDefined();

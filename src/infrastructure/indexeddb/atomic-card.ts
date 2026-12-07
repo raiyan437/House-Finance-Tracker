@@ -4,6 +4,7 @@ import type { AtomicApplicationPersistence } from "@/application/repositories";
 import { persistenceFailure } from "./repositories";
 import { fromCardRecord, fromCommandOutcomeRecord, toCardRecord, toCommandOutcomeRecord } from "./mappers";
 import { IndexedDbCommandContext, abortSafely } from "./atomic-context";
+import { hasPersonalExpenseCard } from "./personal-ledger";
 
 /** card commands retain their original complete transaction boundaries. */
 export class IndexedDbCardCommands implements Pick<AtomicApplicationPersistence, "createCard" | "updateCard" | "removeCard"> {
@@ -43,7 +44,7 @@ async updateCard(input: Parameters<AtomicApplicationPersistence["updateCard"]>[0
   }
 
 async removeCard(input: Parameters<AtomicApplicationPersistence["removeCard"]>[0]) {
-    const tx = (await this.context.db()).transaction(["cards", "expenseCardPrivateDetails"], "readwrite");
+    const tx = (await this.context.db()).transaction(["cards", "expenseCardPrivateDetails", "personalExpenses"], "readwrite");
     try {
       const raw = await tx.objectStore("cards").get(input.cardId);
       if (!raw) throw new ApplicationError("NOT_FOUND", "Card not found.");
@@ -51,9 +52,8 @@ async removeCard(input: Parameters<AtomicApplicationPersistence["removeCard"]>[0
       if (current.ownerId !== input.ownerId || current.archivedAt) {
         throw new ApplicationError("NOT_FOUND", "Card not found.");
       }
-      const referenced = Boolean(
-        await tx.objectStore("expenseCardPrivateDetails").index("cardId").getKey(input.cardId),
-      );
+      const referenced = Boolean(await tx.objectStore("expenseCardPrivateDetails").index("cardId").getKey(input.cardId))
+        || await hasPersonalExpenseCard(tx.objectStore("personalExpenses"), input.ownerId, input.cardId);
       const actualAction = referenced ? "archive" as const : "delete" as const;
       if (actualAction !== input.expectedAction) {
         throw new ApplicationError(

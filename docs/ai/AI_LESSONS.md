@@ -1,5 +1,25 @@
 # AI Lessons
 
+## 2026-12-06 — Read-path optimization and release checks
+
+- Build static row validators once per module. Keep the same rules and typed error boundary, and use synthetic adapter parity to measure mapping separately from provider network latency.
+- An IndexedDB helper that receives a store from a transaction must accommodate the caller's full store tuple. A passing runtime test does not substitute for the independent TypeScript gate used by the Appwrite package build.
+- Keep the synthetic financial ledger and its visible retention window explicit in benchmark fixtures. Pass the same clock to the application and the provider adapter, and assert row counts separately for financial and visible reads.
+- Choose browser suites by composition. Preserve a first-failure trace even on zero-retry runs and keep the hosted authenticated smoke suite opt-in.
+- Budget native browser startup and seeded IndexedDB fixture setup separately from the test body. An overflow check should reject positive overflow, and a geometry assertion should allow for an engine's fractional-pixel rounding.
+
+## 2026-12-06 — Background checks and private Personal Cards
+
+- A background session check can blank the visible route without a browser navigation. Keep data and focus mounted, retain the command gate, and reuse the ready state when a successful check returns the same bootstrap data.
+- Before using a transaction read to authorize an action or decide whether a Card is referenced, stage the coordination guard shared by competing writes. Strip transport metadata before passing validated intent to strict application schemas, and construct request targets from explicit ID and revision fields.
+- Keep provider row-ID constraints at the provider boundary. A short seeded identifier can mask a form-validation defect, so exercise references to records created through the normal runtime in browser tests.
+
+## 2026-12-06 — Expense cleanup on Appwrite
+
+- A destructive scan cannot resume from a row it just deleted. Use an ordered ID value or re-read the first matching page. Keep test doubles strict about missing Appwrite cursor rows and check for remaining eligible rows before recording completion.
+- Keep the visible expense window separate from the financial ledger. Include unpurged contributions until they move to carry in the same commit. Enclose the expense and carry queries with the household financial guard revision, and stage that guard before reading for decisions that write.
+- Measure the organization storage allowance before creating a deployment. A monthly reset does not remove stored build files. When the Free builder repeats a typecheck that already passed in CI, use the explicit packaging command only after CI passes on the source being deployed.
+
 ## 2026-12-05 — Signup profile initialization
 
 - Save the validated signup name in the account creation operation. The first verified login, restore, or product request can then initialize a missing Profile after any earlier session or email delivery failure. Scope the seed to new app registrations and keep the existing Profile authoritative once it exists.

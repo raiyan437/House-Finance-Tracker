@@ -8,23 +8,20 @@ import { DesktopSidebar } from "./desktop-sidebar";
 import { DesktopHeader } from "./desktop-header";
 import { MobileNavigation } from "./mobile-navigation";
 import { HouseholdAccessGate } from "@/presentation/runtime/household-access-gate.client";
-import { LoadingState } from "@/presentation/components/async-state";
-import { PageContainer } from "./page-container";
 
 interface AppShellProps {
   readonly children: React.ReactNode;
-  readonly pageLoading?: boolean;
   readonly personalAvailable?: boolean;
 }
 
-export function AppShell({ children, pageLoading = false, personalAvailable = false }: AppShellProps) {
+export function AppShell({ children, personalAvailable = false }: AppShellProps) {
   const runtime = useApplicationRuntime();
   const pathname = usePathname();
   const routeSurface = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
     const surface = routeSurface.current;
-    if (!surface || pageLoading || typeof window.matchMedia !== "function") return;
+    if (!surface || typeof window.matchMedia !== "function") return;
     const motion = window.matchMedia("(prefers-reduced-motion: reduce)");
     if (motion.matches) return;
     let animation: Animation | undefined;
@@ -52,7 +49,7 @@ export function AppShell({ children, pageLoading = false, personalAvailable = fa
       surface.removeEventListener("pointerdown", stop, true);
       surface.removeEventListener("focusin", stop, true);
     };
-  }, [pathname, pageLoading]);
+  }, [pathname]);
 
   return (
     <div
@@ -81,11 +78,9 @@ export function AppShell({ children, pageLoading = false, personalAvailable = fa
           className="min-h-[calc(100svh-72px)] pb-[calc(var(--mobile-navigation-height)+env(safe-area-inset-bottom)+var(--space-6))] lg:min-h-[calc(100svh-88px)] lg:pb-0"
           id="main-content"
           data-feature={pathname.split("/")[1]}
-          aria-busy={pageLoading || undefined}
           tabIndex={-1}
         >
-          {pageLoading ? <PageContainer className="journey-route-state"><LoadingState label="Loading page" /></PageContainer> : null}
-          <div data-slot="route-surface" ref={routeSurface} hidden={pageLoading} inert={pageLoading}>
+          <div data-slot="route-surface" ref={routeSurface}>
             <HouseholdAccessGate>{children}</HouseholdAccessGate>
           </div>
         </main>

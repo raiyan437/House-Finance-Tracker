@@ -1,5 +1,57 @@
 # Active Implementation Plan
 
+## Approved production deployment — Combined Appwrite release
+
+The owner authorizes production deployment of the checked combined release. Follow the [combined release checklist](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md#combined-release-checklist). Freeze and run hosted CI on the reviewed source with Deploy on push off. Stage one inactive Site and one inactive maintenance Function. Apply the reviewed additive Schema V12 only after both builds are ready. Promote the Site first, verify production routes and the signed-in balance view, and reconcile the complete Household ledger before activating the worker. Verify the scheduled cleanup and preserved balance digest with the existing read-only tools.
+
+## Completed predeployment recheck — Combined Appwrite release, 2026-12-07
+
+The owner requests a fresh readiness check of the pending release. Verify a clean Node 22 snapshot, both app compositions, the Personal command regressions, the maintenance dependency lockfile, and the critical browsers. Use only read-only production checks for the active Site and maintenance worker, shared storage, Schema V12 dry run, and complete Household balance baseline. Personal still defaults to No card.
+
+Production is on Schema V11. The dry run expects two optional `personal_expenses` columns, `by_owner_card`, and the V12 metadata update, with zero drift and errors. Appwrite shows 59% shared Free storage usage, roughly 820 MB of headroom against the 500 MB threshold. The active Site and worker are still `6b146f7b1067e7f4bc72` and `6b1478e4906e091e1bba`. The old worker's recent scheduled runs still fail with HTTP 500. Reconciliation found a stable complete ledger across two households, 26 expired Household rows, zero expired Personal rows, and zero carry rows.
+
+The Site currently has Deploy on push enabled for the Git integration, production branch `main`, and build commands `npm install` and `npm run build`. Apply the documented Site settings before pushing or staging the candidate in the separately authorized rollout. The public domain points to the active Site. Public Personal and Expenses return 200, and the anonymous Personal and Bootstrap APIs return 401 with `Cache-Control: no-store`.
+
+The clean Node 22 snapshot passed both lockfile installs and audits, lint, TypeScript, all 989 Vitest cases in 121 files, and both production builds. The Appwrite package weighed 150,801,899 bytes locally. Across Chromium, Firefox, and WebKit, all 250 local browser cases and all 66 Appwrite browser fixture checks passed with zero retries. The local browser run used a separate port to keep the existing preview available. The candidate still needs hosted CI on the exact source before either inactive Appwrite build. Use the combined rollout checklist for V12 application, Site-first promotion, signed-in acceptance, and worker reconciliation.
+
+## Completed local fix — Production Personal expense saves, 2026-12-07
+
+The owner requests a local fix for the reported Add personal expense failure so it ships with the next Appwrite deployment. The active deployment passes command metadata into the strict expense form parser, so valid Add and Edit requests fail before persistence. The pending release already separates form fields from metadata in `40d3524`.
+
+The actual Personal API routes returned HTTP 503 with the deployed handlers and HTTP 200 with the candidate handlers, using a fixed Dhaka date and a synthetic account. The regression verifies cardless Add and Edit, exact poisha on readback, and retry without duplicate records. The checked deployment remains `6b146f7b1067e7f4bc72`. Use the [combined rollout checklist](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md#combined-release-checklist) after deployment is authorized.
+
+## Completed read-only investigation — Production Settlements, 2026-12-07
+
+The owner reports a Settle Up recommendation involving a recently departed member. Compared the active deployment’s date-filtered calculation against the complete stored ledger and replayed the prepared repair with the same household snapshot in memory. The live calculation reproduced the reported recommendation. The recorded confirmation preceded the departure, the complete balance was zero at departure and at inspection, and the candidate removed the false recommendation.
+
+The recommendation comes from expense contributions omitted from the live read before the worker carries them forward. Use the [retention rollout order](APPWRITE_FREE_RETENTION_REPAIR_2026-12-06.md#r3--release-checklist-awaiting-the-owners-deployment-instruction) after explicit release authorization. Promote the balance-correct Site first and compare its signed-in Settlements view with the read-only ledger before activating the worker. Production inspection used row reads and a public route probe. No production record, configuration, schema, or deployment was changed.
+
+## Approved local optimization and regression — 2026-12-06
+
+The owner requests whole-project optimization followed by full regression, fixes and deployment readiness. Apply the frozen behavior and the local-only release boundary. Execute one phase at a time on the existing release candidate.
+
+1. **Baseline and scope.** Starting tree `ce85ad4` passed 987 Vitest tests, ESLint and both dependency audits. Run the history benchmark with one synthetic clock and the current retention window before editing the read paths.
+2. **Optimization.** Removed duplicate bootstrap Household access reads and consolidated the session projection. Provider mappers reuse their schemas, and both adapters use the ledger for balance reads. Focused verification passed 142 tests.
+3. **Regression and readiness (complete locally on 2026-12-07).** All 987 Vitest tests across 121 files, all 296 selected local browser cases, and all 66 Appwrite browser cases passed across the full runs and focused replays. Both Node 22 builds, the separate TypeScript check, ESLint, whitespace, both clean dependency installs and both audits passed.
+
+The Node 22 Vitest run passed 981 cases in 120 files and reported one Windows worker startup timeout. The isolated replay passed the remaining six tests. The initial local browser runs reported timeouts while checks overlapped and exposed three test issues. The responsive matrix treated the reserved scrollbar gutter as overflow, the Expense assertion also matched the Add form, and Firefox reported `43.9997px` for a `44px` Profile control. The corrected and targeted replays passed, including the nine-case viewport and accessibility matrix with Personal and all 37 WebKit core journeys. The final case inventory matched 144 Chromium, 76 Firefox and 76 WebKit local passes. Automatic retries were disabled. Appwrite passed 22 per engine in one run with intercepted signed-in calls and direct anonymous checks.
+
+Deployment uses the [combined expense and retention rollout checklist](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md#combined-release-checklist). Hosted CI on the exact candidate, fresh Appwrite Free storage headroom, inactive Site and Function builds, the additive V12 migration and live acceptance remain release gates. The optimization itself adds no schema or provider operations.
+
+The previously documented [5,000-row provider read limit](PROJECT_OPTIMIZATION_PLAN_2026-10-17.md#separate-correctness-decision-history-overflow) can silently omit rows above the cap. The recommended change is to detect an extra row and fail the complete-ledger read before a partial balance is shown. This would change the app's behavior above the cap and remains a separate owner decision under the frozen requirements.
+
+## Approved local fixes — Expense controls and background session checks, 2026-12-06
+
+The owner requests [U1–U3](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md) for Leader-only Household expense deletion, Personal expense Card selection and unexpected page reloads. Execute the phases in order on the local retention candidate. Production, remote Git and Appwrite schema application remain held.
+
+The owner reported that Personal rejects a Card created in the local preview. Complete the U2 follow-up by validating opaque Card IDs in the shared form and provider row IDs at the Appwrite request boundary. Verify by creating a Card through My Cards and using it in a Personal expense.
+
+## Approved local Appwrite Free retention repair — 2026-12-06
+
+The owner requests a concrete plan and local repair of the retention, balance, and build issues identified in the read-only production review. Execute R1 and R2 of the [repair plan](APPWRITE_FREE_RETENTION_REPAIR_2026-12-06.md). R3 is a proposed release procedure that requires separate authorization. The frozen expense windows and carry policy apply.
+
+The owner subsequently requests a fresh readiness review, local fixes for any release blockers, and a complete deployment checklist. The first scheduled run failed on one historical Receipt file ID, before deleting any expired household rows. R1 now includes that strict compatibility path. R2 includes the locked Function dependency install, separate staging and activation, the single-worker Appwrite build, and the same packaging command in the session CI job. Keep the candidate and any Git commit local. No push, Appwrite build, activation, retention run, or configuration change is authorized.
+
 ## Approved Appwrite Personal and retention rollout — 2026-12-06
 
 The owner explicitly requests production deployment of Personal, ten-row Household
@@ -8,28 +60,28 @@ expense details, and exact carry-forward of unpaid balances. The owner also chos
 delete existing external backup snapshots older than the cutoff. Execute the provider
 work in [P5 of the Personal tracker plan](PERSONAL_EXPENSE_TRACKER_PLAN_2026-12-05.md#p5--appwrite-provider-and-production-rollout) sequentially.
 
-Local candidate verification passes: 975 tests across 121 files, TypeScript, ESLint,
-and the Appwrite-composition production build. The read-only Appwrite plan confirms the
-live Schema V10 database has no drift; the approved V11 plan adds three tables and
-advances metadata. No changes were applied. The maintenance worker and authenticated
-request trigger are implemented locally, including bounded purging of expired linked
-details/files and exact Household carry-forward. Personal Appwrite writes persist
-command outcomes atomically, and balances and financial commands include carried rows.
+Local candidate verification passed: 975 tests across 121 files, TypeScript, ESLint,
+the Appwrite-composition production build, and 197/197 cross-browser critical journeys.
+PR #6 merged as `1b25b25658a30cda7970b9e90ee71bba146afcd4`; main CI run #47565428098
+passed all three jobs. Schema V11 is applied and the production planner reports zero
+drift and errors. Active Site deployment `6b146f7b1067e7f4bc72` serves `/personal`
+with HTTP 200; the anonymous Personal API is HTTP 401. The ready preview artifact was
+activated because two builds of the same merge tree hit the Appwrite TypeScript memory
+limit.
 
-The CI-aligned critical browser set passed 197/197 across Chromium, Firefox, and WebKit
-with two workers and no retries. The workflow now includes Personal. `npm audit
---audit-level=high` reports zero vulnerabilities. The V11 schema and Function remain
-unapplied, and no production Appwrite flow has completed acceptance.
+Maintenance deployment `6b1478e4906e091e1bba` is active, enabled, and configured for
+the Free-compatible 60-minute interval. The first complete retention pass remains
+unverified: the aggregate expense-cutoff marker was absent less than ten minutes after
+activation. Existing keys cannot read or create Function executions, and permissions
+were not widened. The scheduled worker will run automatically. Keep the project on
+Free; project quota headroom remains unverified under the owner's waiver.
 
-No Appwrite schema, database row, receipt file, permission, Function, or Site has been
-changed in this phase. The owner reports deleting all old snapshots, and the local
-backup directory is verified empty. The existing key receives 401
-`general_unauthorized_scope` for usage. On 2026-12-06, the owner explicitly instructed
-us to proceed despite this unavailable project metric. The Free plan remains selected
-and no paid upgrade will be enabled. Actual quota headroom is unverified, not passed;
-Appwrite documents that reaching a Free resource limit freezes the project until the
-period resets. The local preview at `http://127.0.0.1:3000/personal` returned HTTP 200
-after the Appwrite-composition build.
+The production auth cap blocks a temporary test identity: six users already exist,
+only three are allowlisted, and the approved cap is four. No real user or financial
+row was modified for acceptance. Cross-account authenticated acceptance and a real
+balance comparison remain pending. The old backup snapshots have been deleted as the
+owner confirmed. The local `APP_COMPOSITION=local` preview is running at
+`http://127.0.0.1:3000/personal` and returns HTTP 200.
 
 ## Approved local revision — Three-month expense retention and carried balances, 2026-12-05
 

@@ -1,4 +1,5 @@
 import "server-only";
+import { hasExpenseCardReference } from "./card-references.server";
 import { Query } from "node-appwrite";
 import { ApplicationError } from "@/application/errors/application-error";
 import type {
@@ -18,8 +19,9 @@ import type {
 import type { Notification } from "@/domain/notifications/notification-types";
 import type { CarriedExpenseBalance } from "@/domain/balances/balance-types";
 import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
+import { toBalanceExpense } from "@/domain/records/domain-records";
 import { assertCommandOutcome, type CommandOutcome } from "@/application/idempotency/command-idempotency";
-import { commandOutcomeRowId } from "../ids";
+import { commandOutcomeRowId, guardRowId } from "../ids";
 import type { CardRemovalAction } from "@/domain/cards/card-lifecycle";
 import type { UserId, CardId, ExpenseId, HouseholdId, JoinRequestId, ReceiptId, SettlementId, NotificationId } from "@/domain/shared/identifiers";
 import { compareUserIds, userId, commandId } from "@/domain/shared/identifiers";
@@ -56,6 +58,7 @@ const TABLE = {
   commandOutcomes: "command_outcomes",
   expenseComments: "expense_comments",
   notifications: "notifications",
+  guards: "coordination_guards",
 } as const;
 
 /**
@@ -154,7 +157,6 @@ class AppwriteExpenseRepository implements ExpenseRepository {
   constructor(
     private readonly tables: TablesReader,
     private readonly now: () => IsoInstant,
-    private readonly readInTransaction?: <T>(work: (tables: TablesReader) => Promise<T>) => Promise<T>,
   ) {}
 
   private window() {
@@ -196,12 +198,19 @@ class AppwriteExpenseRepository implements ExpenseRepository {
     return rows.map(mapExpense).sort((left, right) => left.expenseDate.localeCompare(right.expenseDate));
   }
   async readHouseholdLedger(householdIdValue: HouseholdId) {
-    const read = async (tables: TablesReader) => {
-      const queries = this.expenseQueries(householdIdValue);
+    const window = this.window();
+    const scope = [Query.equal("householdId", String(householdIdValue))];
+    const guardId = guardRowId(`financial:${householdIdValue}`);
+    // Appwrite stages writes atomically. Separate read requests can straddle
+    // that commit, so verify the guard version enclosing both table reads.
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const before = await this.tables.getRow(TABLE.guards, guardId);
       const [expenseRows, carriedRows] = await Promise.all([
-        tables.listRows(TABLE.expenses, queries),
-        tables.listRows(TABLE.carriedExpenseBalances, [Query.equal("householdId", String(householdIdValue))]),
+        this.tables.listRows(TABLE.expenses, scope),
+        this.tables.listRows(TABLE.carriedExpenseBalances, scope),
       ]);
+      const after = await this.tables.getRow(TABLE.guards, guardId);
+      if (before?.version !== after?.version) continue;
       const carried: CarriedExpenseBalance[] = carriedRows.map((row) => {
         const raw = row.amountPoisha;
         if ((typeof raw !== "string" && typeof raw !== "number") || !/^-?\d+$/.test(String(raw))) {
@@ -209,13 +218,14 @@ class AppwriteExpenseRepository implements ExpenseRepository {
         }
         return { memberId: userId(String(row.memberId)), amount: BigInt(String(raw)) };
       });
-      return { expenses: expenseRows.map(mapExpense), carried };
-    };
-    return this.readInTransaction ? this.readInTransaction(read) : read(this.tables);
-  }
-  async listActiveForBalances(householdIdValue: HouseholdId) {
-    const history = await this.listHouseholdHistory(householdIdValue);
-    return history.filter((expense) => !expense.deletedAt);
+      const ledger = expenseRows.map(mapExpense);
+      return {
+        expenses: ledger.filter(({ expenseDate }) => expenseDate >= window.earliestAllowedDate && expenseDate <= window.latestAllowedDate),
+        balanceExpenses: ledger.map(toBalanceExpense),
+        carried,
+      };
+    }
+    throw new ApplicationError("PERSISTENCE_FAILURE", "Household balances changed while loading. Please try again.");
   }
   /** Owner-private by construction: a non-owner receives `undefined`, never row contents. */
   async getPrivateCardSnapshot(expenseIdValue: ExpenseId, ownerId: UserId) {
@@ -280,8 +290,7 @@ class AppwriteCardRepository implements CardRepository {
   async getOwnedRemovalAction(cardIdValue: CardId, ownerId: UserId): Promise<CardRemovalAction | undefined> {
     const owned = await this.getOwned(cardIdValue, ownerId);
     if (!owned || owned.archivedAt) return undefined;
-    const snapshots = await this.tables.listRows(TABLE.expenseCardPrivateDetails, [Query.equal("ownerId", ownerId)]);
-    const referenced = snapshots.some((row) => row.cardId === cardIdValue);
+    const referenced = await hasExpenseCardReference(this.tables, ownerId, cardIdValue);
     return referenced ? "archive" : "delete";
   }
   async create(): Promise<void> { throw new Error("Card writes are not part of the R1 read plane."); }
@@ -405,7 +414,6 @@ export interface AppwriteReadRepositories {
 
 export interface AppwriteReadRepositoryOptions {
   readonly now?: () => IsoInstant;
-  readonly readInTransaction?: <T>(work: (tables: TablesReader) => Promise<T>) => Promise<T>;
 }
 
 export function createAppwriteReadRepositories(
@@ -421,7 +429,7 @@ export function createAppwriteReadRepositories(
     households: new AppwriteHouseholdRepository(tables),
     memberships: new AppwriteMembershipRepository(tables),
     joinRequests: new AppwriteJoinRequestRepository(tables),
-    expenses: new AppwriteExpenseRepository(tables, now, options.readInTransaction),
+    expenses: new AppwriteExpenseRepository(tables, now),
     expenseComments: new AppwriteExpenseCommentRepository(tables),
     settlements: new AppwriteSettlementRepository(tables),
     cards: new AppwriteCardRepository(tables),

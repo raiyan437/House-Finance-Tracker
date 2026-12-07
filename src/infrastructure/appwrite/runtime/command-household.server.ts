@@ -299,11 +299,11 @@ async leaveHousehold(input: Parameters<AtomicApplicationPersistence["leaveHouseh
       if (scope.actorMembership.role === "leader") {
         throw new ApplicationError("CONFLICT", "Transfer leadership before leaving the household.");
       }
+      await guards.touch("financial", String(scope.household.householdId));
       const context = await this.context.financialContext(tables, String(scope.household.householdId));
       this.context.assertExactZeroBalance(context.sheet, String(input.actorId), "leaving");
       this.context.assertNoPendingSettlement(context.settlements, String(input.actorId), "leaving");
 
-      await guards.touch("financial", String(scope.household.householdId));
       await guards.release("active-membership", String(input.actorId));
       await this.context.stagedMembershipUpdate(tablesDB, tx, { ...scope.actorMembership, status: "former" }, input.auditEvent.occurredAt);
       await this.context.stageAudit(tablesDB, tx, input.auditEvent);
@@ -331,11 +331,11 @@ async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["remo
       const target = (await this.context.activeMemberships(tables, input.householdId)).find((m) => m.userId === input.targetId);
       if (!target) throw new ApplicationError("NOT_FOUND", "Household member not found.");
       if (target.role === "leader") throw new ApplicationError("CONFLICT", "The House Leader cannot be removed. Transfer leadership first.");
+      await guards.touch("financial", String(input.householdId));
       const context = await this.context.financialContext(tables, String(input.householdId));
       this.context.assertExactZeroBalance(context.sheet, String(input.targetId), "removing the member");
       this.context.assertNoPendingSettlement(context.settlements, String(input.targetId), "removing the member");
 
-      await guards.touch("financial", String(input.householdId));
       await guards.release("active-membership", String(input.targetId));
       await this.context.stagedMembershipUpdate(tablesDB, tx, { ...target, status: "former" }, input.auditEvent.occurredAt);
       await this.context.stageAudit(tablesDB, tx, input.auditEvent);

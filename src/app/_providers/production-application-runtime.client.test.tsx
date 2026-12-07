@@ -117,7 +117,7 @@ describe("production application runtime composition", () => {
     expect(replace).not.toHaveBeenCalled();
   });
 
-  it("shows the page loader on resume without unmounting the draft or navigation", async () => {
+  it("keeps the page, focused draft and navigation visible through a resume check", async () => {
     currentPathname = "/profile";
     let calls = 0;
     let finishCheck: (response: Response) => void = () => undefined;
@@ -127,13 +127,13 @@ describe("production application runtime composition", () => {
     });
     render(<ProductionApplicationRuntime><input aria-label="draft" defaultValue="" /></ProductionApplicationRuntime>);
     const draft = await screen.findByLabelText("draft");
+    draft.focus();
     fireEvent.change(draft, { target: { value: "unsaved" } });
     fireEvent(window, new Event("focus"));
-    expect(screen.getByRole("status", { name: "Loading page" })).toBeVisible();
-    expect(draft).toBeInTheDocument();
-    expect(draft).not.toBeVisible();
-    expect(document.querySelector('[data-slot="route-surface"]')).toHaveAttribute("inert");
-    expect(document.querySelector("main")).toHaveAttribute("aria-busy", "true");
+    expect(screen.queryByRole("status", { name: "Loading page" })).toBeNull();
+    expect(draft).toBeVisible();
+    expect(draft).toHaveFocus();
+    expect(document.querySelector('[data-slot="route-surface"]')).not.toHaveAttribute("inert");
     expect(screen.getByRole("link", { name: "Navigate to Cards" })).toBeVisible();
     expect(screen.queryByText("Checking your connection. Please wait before saving.")).toBeNull();
     await waitFor(() => expect(calls).toBe(2));
@@ -154,8 +154,7 @@ describe("production application runtime composition", () => {
     fireEvent(window, new Event("focus"));
     fireEvent(window, new Event("pageshow"));
     fireEvent(document, new Event("visibilitychange"));
-    // The page is visually covered, but the command boundary must still block a stale dispatch.
-    fireEvent.click(screen.getByRole("button", { name: "create", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "create" }));
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2), { timeout: 2000 });
     expect(fetch.mock.calls.every(([path]) => path === "/api/app/bootstrap")).toBe(true);
     expect(replace).not.toHaveBeenCalled();
@@ -206,7 +205,7 @@ describe("production application runtime composition", () => {
     fireEvent.click(await screen.findByRole("button", { name: "rename" }));
     await waitFor(() => expect(bodies).toHaveLength(1));
     fireEvent(window, new Event("focus"));
-    await waitFor(() => expect(screen.queryByRole("status", { name: "Loading page" })).toBeNull());
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
     fireEvent.click(screen.getByRole("button", { name: "rename" }));
     await waitFor(() => expect(bodies).toHaveLength(2));
     expect(bodies[0]).toBe(bodies[1]);

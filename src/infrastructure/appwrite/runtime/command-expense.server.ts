@@ -1,4 +1,5 @@
 import "server-only";
+import { Query } from "node-appwrite";
 import type { AtomicApplicationPersistence } from "@/application/repositories";
 import { ApplicationError } from "@/application/errors/application-error";
 import { assertExpense, assertExpenseComment, type ExpenseCardPrivateSnapshot } from "@/domain/records/domain-records";
@@ -8,7 +9,7 @@ import { assertExpenseDateWithinEntryWindow, expenseDateWindowAt } from "@/domai
 import { isBackdatedAfterSettlement, latestConfirmedSettlementBefore } from "@/domain/expenses/backdated-expense-policy";
 import { assertConfirmedSettlementFinancialChangeAllowed, latestConfirmedSettlementAt } from "@/domain/expenses/confirmed-settlement-financial-lock";
 import { assertFormerMemberChangeAllowed, assertLegacyPercentageChangeAllowed, expenseFinancialFingerprintsEqual } from "@/domain/expenses/expense-financial-fingerprint";
-import { assertCanEditExpense, getExpensePermissions } from "@/domain/permissions/expense-permissions";
+import { assertCanDeleteExpense, assertCanEditExpense, getExpensePermissions } from "@/domain/permissions/expense-permissions";
 
 import { mapCard, mapExpense, mapHousehold, mapPrivateExpenseCard, mapSettlement } from "../reads/mappers.server";
 import { runCommandTransaction } from "./tx-runner.server";
@@ -57,9 +58,12 @@ export class AppwriteExpenseCommands implements Pick<AtomicApplicationPersistenc
         if (await tables.getRow(TABLE.expenses, String(expense.expenseId))) {
           throw new ApplicationError("CONFLICT", "Expense already exists.");
         }
+        const guards = new CommandGuardEngine(tablesDB, tx, expense.createdAt);
+        await guards.touch("financial", String(expense.householdId));
+        const scope = [Query.equal("householdId", String(expense.householdId))];
         const [expenseRows, settlementRows] = await Promise.all([
-          tables.listRows(TABLE.expenses, []),
-          tables.listRows(TABLE.settlements, []),
+          tables.listRows(TABLE.expenses, scope),
+          tables.listRows(TABLE.settlements, scope),
         ]);
         const expenses = expenseRows.map(mapExpense).filter((candidate) => candidate.householdId === expense.householdId);
         const settlements = settlementRows.map(mapSettlement).filter((candidate) => candidate.householdId === expense.householdId);
@@ -89,8 +93,6 @@ export class AppwriteExpenseCommands implements Pick<AtomicApplicationPersistenc
           }, input.backdatedConfirmationToken);
         }
 
-        const guards = new CommandGuardEngine(tablesDB, tx, expense.createdAt);
-        await guards.touch("financial", String(expense.householdId));
         const carried = await this.context.carriedExpenseBalances(tables, String(expense.householdId));
         let snapshot: ExpenseCardPrivateSnapshot | undefined;
         if (input.selectedCardId) {
@@ -167,14 +169,18 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
           throw new ApplicationError("CONFLICT", "Expense identity, revision, or audit metadata is inconsistent.");
         }
         await this.context.getAliveHousehold(tables, String(current.householdId));
+        const guards = new CommandGuardEngine(tablesDB, tx, proposed.updatedAt);
+        await guards.touch("financial", String(current.householdId));
         const memberships = await this.context.householdMemberships(tables, String(current.householdId));
         const permissions = getExpensePermissions(current.householdId, actorId, current.creatorId, memberships);
-        assertCanEditExpense(permissions);
+        if (proposed.deletedAt) assertCanDeleteExpense(permissions);
+        else assertCanEditExpense(permissions);
         this.context.assertExpenseParticipants(proposed, memberships, false);
 
+        const scope = [Query.equal("householdId", String(current.householdId))];
         const [expenseRows, settlementRows, existingSnapshotRaw, carried] = await Promise.all([
-          tables.listRows(TABLE.expenses, []),
-          tables.listRows(TABLE.settlements, []),
+          tables.listRows(TABLE.expenses, scope),
+          tables.listRows(TABLE.settlements, scope),
           tables.getRow(TABLE.expenseCardPrivateDetails, String(current.expenseId)),
           this.context.carriedExpenseBalances(tables, String(current.householdId)),
         ]);
@@ -238,8 +244,6 @@ async editExpense(input: Parameters<AtomicApplicationPersistence["editExpense"]>
           }
         }
 
-        const guards = new CommandGuardEngine(tablesDB, tx, proposed.updatedAt);
-        await guards.touch("financial", String(current.householdId));
         const cardIds = [...new Set([currentCardId, proposedCardId].filter((value): value is NonNullable<typeof value> => value !== undefined))]
           .sort((left, right) => String(left).localeCompare(String(right)));
         for (const cardIdValue of cardIds) {

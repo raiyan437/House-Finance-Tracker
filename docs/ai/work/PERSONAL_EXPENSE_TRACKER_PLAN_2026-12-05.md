@@ -164,28 +164,36 @@ usage gate as waived, not passed. Appwrite documents that a Free project freezes
 resource limit is reached. Complete hosted CI, review rollback notes, and remaining
 production acceptance before applying additive Schema V11.
 
-### P5.4 · Production release and live acceptance — in progress; production acceptance pending
+### P5.4 · Production release and live acceptance — deployed; bounded acceptance remains
 
 1. **Complete:** the owner deleted the old external snapshots. Read-only inspection
    confirms `C:\Users\raiya\hft-backups` is empty.
-2. Reconcile the exact candidate with refreshed `origin/main`. Open and pass hosted
-   PR CI, then release through the existing GitHub/Appwrite Site pipeline.
-3. Apply Schema V11, release the code, deploy the `maintenance` Function with its
-   60-minute interval, and inspect a successful execution without logging user
-   expense/salary content.
-4. Verify anonymous and cross-account Personal requests fail closed. Use only a
-   temporary synthetic account for the complete salary/expense and household-flow
-   acceptance, then remove that account and its synthetic rows. Verify a real user’s
-   balances, settlement history, and retained data using aggregate/read-only checks.
-5. Verify old expense rows and linked records/files are absent from the live project;
-   carried balances reconcile exactly. Verify new and existing expense flows work,
-   Personal is unavailable outside its three-month window, and both pages show ten
-   newest-first rows. Record the exact production deployment and remaining limitations.
+2. **Complete:** PR #6 merged as `1b25b25658a30cda7970b9e90ee71bba146afcd4`; its tree
+   matches the tested candidate. Main CI run #47565428098 passed all three jobs. Active
+   Site deployment `6b146f7b1067e7f4bc72` returns HTTP 200 for `/personal`; anonymous
+   Personal API access returns HTTP 401.
+3. **Complete:** Schema V11 applied; the read-only plan reports metadata version 11,
+   all expected tables, no drift, and no errors. Function deployment
+   `6b1478e4906e091e1bba` is active with the Free-compatible 60-minute interval and
+   approved TablesDB/Storage scopes. Two direct Function-execution requests were
+   rejected because existing API keys lack execution scopes. The schedule has not yet
+   completed a verifiable first pass; shortly after activation, the aggregate expense
+   cutoff marker was absent. Do not widen existing key scopes to finish this check.
+4. **Partial:** anonymous route privacy checks pass. Authenticated cross-account and
+   full Personal/household acceptance is not performed. The provisioning preflight
+   found six existing identities against a four-account test cap, with only three
+   allowlisted; no synthetic identity or real account was altered. Appwrite Site
+   metadata, execution history, and actual usage are unreadable with existing keys.
+5. **Pending first scheduled cleanup and live financial acceptance:** use aggregate
+   cutoff/cursor checks to confirm the three-month window and completed Household and
+   Personal cleanup, then reconcile carry balances and exercise live authenticated
+   flows using approved test access. Do not expose expense or salary contents in logs.
+   The old backup snapshots were deleted by the owner. Keep Appwrite Free; usage
+   headroom remains unverified under the owner’s waiver.
 
-**Current status.** Backup removal is complete and verified. The existing operator
-key returns 401 `general_unauthorized_scope` for Appwrite usage, so project quota
-headroom remains unverified. The owner explicitly instructed production deployment
-to proceed on 2026-12-06. Keep the project on Free with no paid upgrade; exceeding a
-Free limit can freeze the project until the next billing period. No production schema,
-data, Function, or Site has been changed yet. Continue through hosted CI and staged
-production acceptance, recording this quota limitation in the release evidence.
+**Current status, 2026-12-06.** The production code and additive Schema V11 are live,
+and the 60-minute Maintenance interval is configured. The first complete cleanup
+execution and cross-account financial acceptance remain unverified for the access
+reasons above. The project remains on Free with no paid upgrade; reaching a Free
+resource limit can freeze the project until the next billing period. Keep the remaining
+acceptance gates open and record the first retention cutoff/cursor result when available.

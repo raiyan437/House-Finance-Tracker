@@ -62,6 +62,7 @@ console.log(JSON.stringify({
     runtime: maintenance.runtime,
     timeout: maintenance.timeout,
     schedule: maintenance.schedule,
+    intervalMinutes: maintenance.interval,
     execute: maintenance.execute,
     activeDeploymentId: maintenance.deploymentId,
     recentDeployments: functionDeployments?.deployments.map((deployment) => ({ id: deployment.$id, status: deployment.status, active: deployment.activate, createdAt: deployment.$createdAt })) ?? [],

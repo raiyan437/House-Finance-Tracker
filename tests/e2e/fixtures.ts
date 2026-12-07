@@ -157,7 +157,7 @@ async function seedBrowserDatabase(page: Page): Promise<void> {
 }
 
 const test = base.extend({
-  context: async ({ context, playwright, browserName, baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, contextOptions, launchOptions, headless }, applyContext, testInfo) => {
+  context: [async ({ context, playwright, browserName, baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch, contextOptions, launchOptions, headless }, applyContext, testInfo) => {
     if (browserName !== "webkit") {
       await applyContext(context);
       return;
@@ -178,8 +178,9 @@ const test = base.extend({
       await persistent.close();
       rmSync(profileDirectory, { recursive: true, force: true });
     }
-  },
-  page: async ({ page }, applyFixture) => {
+  }, { scope: "test", timeout: 60_000 }],
+  // Native browser startup and database seeding have their own budget.
+  page: [async ({ page }, applyFixture) => {
     // Seeded dates must remain inside the frozen entry/retention windows as real time advances.
     // Fixed Date values preserve running timers and normal event handling.
     await page.clock.setFixedTime(new Date("2026-09-13T12:00:00.000Z"));
@@ -191,7 +192,7 @@ const test = base.extend({
     await page.goto("/dashboard", { waitUntil: "domcontentloaded" });
     await expect(page.locator('[data-slot="app-shell"]')).toHaveAttribute("data-runtime-state", "ready", { timeout: 15_000 });
     await applyFixture(page);
-  },
+  }, { scope: "test", timeout: 60_000 }],
 });
 
 async function selectExpenseDate(page: Page, value: string): Promise<void> {
