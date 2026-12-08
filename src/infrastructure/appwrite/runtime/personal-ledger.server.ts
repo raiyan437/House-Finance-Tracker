@@ -16,9 +16,9 @@ import { expenseDate, type ExpenseDate } from "@/domain/dates/expense-date";
 import { poishaFromBigInt, positivePoisha, type Poisha } from "@/domain/money/poisha";
 import { DomainError } from "@/domain/shared/domain-error";
 import { cardId, type CommandId, type UserId } from "@/domain/shared/identifiers";
-import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
+import type { IsoInstant } from "@/domain/shared/instant";
 import { commandOutcomeRowId } from "../ids";
-import { mapCard } from "../reads/mappers.server";
+import { mapCard, providerInstant } from "../reads/mappers.server";
 import { CommandGuardEngine } from "./guards.server";
 import { runCommandTransaction, type CommandTransaction } from "./tx-runner.server";
 
@@ -148,7 +148,7 @@ export class AppwritePersonalLedger implements PersonalLedgerRepository {
           name: String(row.name),
           date: expenseDate(String(row.expenseDate)),
           amount: positivePoisha(parsePoisha(row.amountPoisha, "Personal expense")),
-          createdAt: isoInstant(String(row.createdAt)),
+          createdAt: providerInstant(row.createdAt),
           revision: Number(row.revision),
           card: readCardSnapshot(row),
         })),
