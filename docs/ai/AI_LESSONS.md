@@ -1,5 +1,9 @@
 # AI Lessons
 
+## 2026-12-08 — Appwrite datetime reads and Personal acceptance
+
+- Exercise Personal readback with a persisted private expense whose Appwrite datetime includes a timezone offset. An empty month, a successful Add command, or an in-memory round trip with writer-format timestamps can all miss the deployed read failure. Normalize the datetime at the provider boundary before passing it into the domain.
+
 ## 2026-12-06 — Read-path optimization and release checks
 
 - Build static row validators once per module. Keep the same rules and typed error boundary, and use synthetic adapter parity to measure mapping separately from provider network latency.

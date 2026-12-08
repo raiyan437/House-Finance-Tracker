@@ -41,8 +41,8 @@ const optionalInstant = z.string().optional().nullable();
 const rowId = (value: unknown) => trimmed.parse((value as Record<string, unknown>)?.$id);
 const PROVIDER_ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/;
 
-function providerInstant(value: string): ReturnType<typeof isoInstant> {
-  if (!PROVIDER_ISO_INSTANT.test(value)) throw new Error("Provider datetime is not ISO 8601 with a timezone.");
+export function providerInstant(value: unknown): ReturnType<typeof isoInstant> {
+  if (typeof value !== "string" || !PROVIDER_ISO_INSTANT.test(value)) throw new Error("Provider datetime is not ISO 8601 with a timezone.");
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) throw new Error("Provider datetime is not a real instant.");
   return isoInstant(parsed.toISOString());

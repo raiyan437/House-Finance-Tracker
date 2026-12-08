@@ -12,6 +12,7 @@ import { expenseDate } from "@/domain/dates/expense-date";
 import { positivePoisha } from "@/domain/money/poisha";
 import { isoInstant } from "@/domain/shared/instant";
 import { createInMemoryTablesDB, InMemoryTablesReader } from "../reads/in-memory-tables-reader.helper";
+import { createAppwriteReadRepositories, createTablesReader } from "../reads/read-repositories.server";
 import { AppwritePersonalLedger } from "./personal-ledger.server";
 import * as productContext from "./context.server";
 import { createPersonalExpense, editPersonalExpense } from "./product-commands.server";
@@ -179,6 +180,41 @@ describe("Appwrite Personal expense routes", () => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
   });
+
+  it.each(["2026-12-07T06:00:00.000+00:00", "2026-12-07T12:00:00.000123+06:00"])(
+    "loads an active member's Personal month with an Appwrite timestamp of %s",
+    async (createdAt) => {
+      reader.seed("households", [{ $id: "h_home", name: "Home", code: "123456789", version: 1, createdAt, updatedAt: createdAt }]);
+      reader.seed("memberships", [{ $id: "m_owner", userId: OWNER, householdId: "h_home", role: "leader", status: "active", version: 1, joinedAt: createdAt, statusChangedAt: createdAt }]);
+      reader.seed("expenses", [{
+        $id: "e_groceries", householdId: "h_home", name: "Groceries", expenseDate: form.date,
+        createdBy: OWNER, payerId: OWNER, amountPoisha: "2400", splitMethod: "equal",
+        allocationsJson: JSON.stringify([{ participantId: OWNER, sharePoisha: "2400" }]),
+        paymentMethod: "cash", paymentRefJson: "{}", revision: 1, createdAt, updatedAt: createdAt,
+      }]);
+      reader.seed("personal_expenses", [{
+        $id: "pe_existing", ownerId: OWNER, expenseDate: form.date, name: form.name,
+        amountPoisha: "62000", revision: 1, createdAt, updatedAt: createdAt,
+      }]);
+      const clock = () => now;
+      const { memberships, households, expenses } = createAppwriteReadRepositories(createTablesReader(tables), OWNER, "owner@example.test", { now: clock });
+      const service = new AppwritePersonalLedger(tables, OWNER, memberships, households, expenses, clock);
+      vi.mocked(productContext.buildProductRequestContext).mockReturnValue({
+        personalActions: personalActionsForOwner(service, OWNER, clock),
+      } as productContext.ProductRequestContext);
+
+      const response = await getPersonal(new NextRequest(`${origin}/api/app/personal?month=2026-12`));
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(parseWithBigInt(await response.text())).toMatchObject({ data: {
+        hasHousehold: true,
+        personalExpenses: [{ name: form.name, amount: 62_000, createdAt: now }],
+        personalTotal: BigInt(62_000),
+        householdExpenses: [{ name: "Groceries", share: 2400, paid: 2400, createdAt: now }],
+        householdShareTotal: BigInt(2400),
+      } });
+    },
+  );
 
   it("saves a cardless expense from the submitted form and counts it once on retry", async () => {
     const payload = { ...form, commandId: "personal-route-create" };
