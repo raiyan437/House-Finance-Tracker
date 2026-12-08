@@ -35,7 +35,8 @@ const cardSnapshotSchema = z.strictObject({
 });
 
 function readCardSnapshot(row: Record<string, unknown>): MyCardSummaryView | undefined {
-  if (row.cardId == null && row.cardSnapshotJson == null) return undefined;
+  // Appwrite can return an empty optional Card ID for a cardless row.
+  if ((row.cardId == null || row.cardId === "") && row.cardSnapshotJson == null) return undefined;
   try {
     if (typeof row.cardId !== "string" || typeof row.cardSnapshotJson !== "string") throw new Error();
     return { cardId: cardId(row.cardId), ...cardSnapshotSchema.parse(JSON.parse(row.cardSnapshotJson)) };

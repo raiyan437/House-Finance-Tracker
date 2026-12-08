@@ -7,7 +7,7 @@ import { POST as postPersonalExpenseEdit } from "@/app/api/app/personal-expense-
 import { parseWithBigInt } from "@/application/transport/json-bigint";
 import { commandId, userId } from "@/domain/shared/identifiers";
 import { calendarMonth } from "@/application/analytics/calendar-month";
-import { personalActionsForOwner } from "@/application/personal/personal-ledger";
+import { personalActionsForOwner, type PersonalMonthView } from "@/application/personal/personal-ledger";
 import { expenseDate } from "@/domain/dates/expense-date";
 import { positivePoisha } from "@/domain/money/poisha";
 import { isoInstant } from "@/domain/shared/instant";
@@ -182,7 +182,7 @@ describe("Appwrite Personal expense routes", () => {
   });
 
   it.each(["2026-12-07T06:00:00.000+00:00", "2026-12-07T12:00:00.000123+06:00"])(
-    "loads an active member's Personal month with an Appwrite timestamp of %s",
+    "loads Cardless and Card-linked expenses with an Appwrite timestamp of %s",
     async (createdAt) => {
       reader.seed("households", [{ $id: "h_home", name: "Home", code: "123456789", version: 1, createdAt, updatedAt: createdAt }]);
       reader.seed("memberships", [{ $id: "m_owner", userId: OWNER, householdId: "h_home", role: "leader", status: "active", version: 1, joinedAt: createdAt, statusChangedAt: createdAt }]);
@@ -195,6 +195,11 @@ describe("Appwrite Personal expense routes", () => {
       reader.seed("personal_expenses", [{
         $id: "pe_existing", ownerId: OWNER, expenseDate: form.date, name: form.name,
         amountPoisha: "62000", revision: 1, createdAt, updatedAt: createdAt,
+        cardId: "", cardSnapshotJson: null,
+      }, {
+        $id: "pe_other", ownerId: OWNER, expenseDate: form.date, name: "Transit",
+        amountPoisha: "1750", revision: 1, createdAt, updatedAt: createdAt,
+        cardId: "c_transit", cardSnapshotJson: JSON.stringify({ name: "Transit Card", type: "debit", colorId: "blue" }),
       }]);
       const clock = () => now;
       const { memberships, households, expenses } = createAppwriteReadRepositories(createTablesReader(tables), OWNER, "owner@example.test", { now: clock });
@@ -206,15 +211,32 @@ describe("Appwrite Personal expense routes", () => {
       const response = await getPersonal(new NextRequest(`${origin}/api/app/personal?month=2026-12`));
       expect(response.status).toBe(200);
       expect(response.headers.get("cache-control")).toBe("no-store");
-      expect(parseWithBigInt(await response.text())).toMatchObject({ data: {
+      const { data } = parseWithBigInt<{ data: PersonalMonthView }>(await response.text());
+      expect(data).toMatchObject({
         hasHousehold: true,
-        personalExpenses: [{ name: form.name, amount: 62_000, createdAt: now }],
-        personalTotal: BigInt(62_000),
+        personalExpenses: [
+          { name: form.name, amount: 62_000, createdAt: now },
+          { name: "Transit", amount: 1750, createdAt: now, card: { cardId: "c_transit", name: "Transit Card" } },
+        ],
+        personalTotal: BigInt(63_750),
         householdExpenses: [{ name: "Groceries", share: 2400, paid: 2400, createdAt: now }],
         householdShareTotal: BigInt(2400),
-      } });
+      });
+      expect(data.personalExpenses[0]).not.toHaveProperty("card");
     },
   );
+
+  it.each([
+    { cardId: "", cardSnapshotJson: JSON.stringify({ name: "Transit Card", type: "debit", colorId: "blue" }) },
+    { cardId: "c_transit", cardSnapshotJson: null },
+  ])("rejects an incomplete stored Card reference", async (cardColumns) => {
+    reader.seed("personal_expenses", [{
+      $id: "pe_existing", ownerId: OWNER, expenseDate: form.date, name: form.name,
+      amountPoisha: "62000", revision: 1, createdAt: now, updatedAt: now, ...cardColumns,
+    }]);
+    await expect(ledger().readMonth(OWNER, calendarMonth("2026-12"), expenseDate(form.date)))
+      .rejects.toMatchObject({ code: "MALFORMED_PERSISTED_DATA" });
+  });
 
   it("saves a cardless expense from the submitted form and counts it once on retry", async () => {
     const payload = { ...form, commandId: "personal-route-create" };
@@ -232,17 +254,17 @@ describe("Appwrite Personal expense routes", () => {
     expect(reader.table("command_outcomes")).toHaveLength(1);
   });
 
-  it("edits an existing cardless expense using the submitted ID and revision", async () => {
+  it("edits an existing Cardless expense with an empty provider Card ID", async () => {
     const id = "pe_existing";
     reader.seed("personal_expenses", [{
       $id: id, ownerId: OWNER, expenseDate: form.date, name: "Previous name",
-      amountPoisha: "58000", revision: 1, createdAt: now, updatedAt: now,
+      amountPoisha: "58000", revision: 1, createdAt: now, updatedAt: now, cardId: "", cardSnapshotJson: null,
     }]);
 
-    const request = post("personal-expense-edit", { ...form, id, revision: 1, commandId: "personal-route-edit" });
+    const request = post("personal-expense-edit", { ...form, id, revision: 1, selectedCardId: null, commandId: "personal-route-edit" });
     expect((await postPersonalExpenseEdit(request)).status).toBe(200);
     expect(reader.table("personal_expenses")).toEqual([
-      expect.objectContaining({ $id: id, ownerId: OWNER, name: form.name, amountPoisha: "62000", revision: 2 }),
+      expect.objectContaining({ $id: id, ownerId: OWNER, name: form.name, amountPoisha: "62000", revision: 2, cardId: null, cardSnapshotJson: null }),
     ]);
   });
 });

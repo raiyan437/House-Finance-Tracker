@@ -1,5 +1,9 @@
 # AI Lessons
 
+## 2026-12-08 — Optional Card columns in Appwrite Personal reads
+
+- A cardless row can come back from Appwrite with an empty Card ID and a null snapshot. Normalize that pair to absence while keeping incomplete Card references invalid. Provider and browser fixtures should put both cardless and Card-linked rows in the same month and exercise editing with No card selected.
+
 ## 2026-12-08 — Appwrite datetime reads and Personal acceptance
 
 - Exercise Personal readback with a persisted private expense whose Appwrite datetime includes a timezone offset. An empty month, a successful Add command, or an in-memory round trip with writer-format timestamps can all miss the deployed read failure. Normalize the datetime at the provider boundary before passing it into the domain.
