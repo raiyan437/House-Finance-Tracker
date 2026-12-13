@@ -199,7 +199,7 @@ describe("local Personal ledger", () => {
     await expect(owner.getMonth(november)).resolves.toMatchObject({ personalExpenses: [{ date: "2026-11-01" }] });
     expect(await db.get("personalExpenses", [raiyan, octoberExpense.id])).toBeUndefined();
     expect(await db.get("personalExpenses", [john, "john-october"])).not.toHaveProperty("deletedAt");
-    expect(await db.get("personalSalaries", [raiyan, october])).toMatchObject({ amount: 20000 });
+    expect(await db.get("personalSalaries", [raiyan, october])).toBeUndefined();
     expect(await db.get("expenses", householdExpense.id)).toEqual(householdExpense);
     await owner.getMonth(january);
     expect(await db.get("personalExpenses", [raiyan, octoberExpense.id])).toBeUndefined();

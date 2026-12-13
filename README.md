@@ -19,6 +19,9 @@ The accepted redesign and local optimization are recorded in [the optimization v
 - `npm run test:e2e` - run all local Playwright specs in Chromium and the selected Firefox and WebKit journeys.
 - `npm run benchmark:history` - measure synthetic 1/5/10-year ledgers and the retained Expense window through the read and projection paths. See [the latest measurements](docs/ai/PROJECT_STATE.md#local-optimization-and-regression--2026-12-06).
 - `npm run build` - create a production build.
+- `npm run appwrite:retention-check -- --expect-clean` - inspect Appwrite rows, file references and household balances without writing. Add `--expect-digest <prior-digest>` to compare each member’s balance with an earlier check. A mismatch or unfinished cleanup fails the check. Investigate missing references before considering removal.
+- `npm run appwrite:backup -- --online-copy` - create a private, manual recovery copy under `~/hft-backups` while the service runs. The tool compares two inventories and checks each stored image. It stops on drift or pending cleanup. This copy covers application tables and files, excludes Auth credentials and has no automatic rotation. Protect the folder because older copies can contain deleted data.
+- `npm run appwrite:backup -- --verify <directory>` - recheck a copy offline. Use the normal paused-writer export for a controlled migration and an isolated project for a restore exercise.
 - `npm run r5:receipt-fixtures` - create checksum-pinned Receipt acceptance fixtures outside Git.
 - `npm run r5:decompression-fixture` - create the deterministic decompression-heavy rejection fixture outside Git.
 - `npm run r5:provider-status -- --site <site-id>` - print a sanitized, read-only provider status when the local operator credential has the required scopes.

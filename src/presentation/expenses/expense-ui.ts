@@ -51,7 +51,7 @@ const receiptCreatedAtFormatter = new Intl.DateTimeFormat("en-GB", {
   year: "numeric",
 });
 
-export const RECEIPT_RETENTION_NOTICE = "Receipt files are kept for the current month and the previous two calendar months.";
+export const RECEIPT_RETENTION_NOTICE = "Receipt files are kept for the current month and the previous two calendar months. Files and details are permanently deleted sooner if the expense expires first.";
 
 export function formatReceiptCreatedAt(value: IsoInstant): string {
   return receiptCreatedAtFormatter.format(new Date(value));

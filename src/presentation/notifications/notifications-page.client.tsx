@@ -22,6 +22,7 @@ export function NotificationsPageClient() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
   const [markAllError, setMarkAllError] = useState(false);
 
@@ -37,9 +38,20 @@ export function NotificationsPageClient() {
   if (error || !pages) return <PageContainer><ErrorState description="Notifications could not be loaded right now." onRetry={() => window.location.reload()} title="Notifications unavailable" /></PageContainer>;
 
   const loadMore = async () => {
-    if (!actions || !pages.hasMore || pages.nextOffset === undefined) return;
-    const next = await actions.page(pages.nextOffset);
-    setPages((current) => current ? { ...next, notifications: [...current.notifications, ...next.notifications] } : next);
+    if (!actions || loadingMore || !pages.hasMore || pages.nextOffset === undefined) return;
+    setLoadingMore(true);
+    try {
+      const next = await actions.page(pages.nextOffset, pages.notifications.at(-1)?.notificationId);
+      setPages(current => {
+        if (current !== pages) return current;
+        if (next.offset === 0) return next;
+        return { ...next, notifications: [...current.notifications, ...next.notifications] };
+      });
+    } catch {
+      toast.error("More notifications could not be loaded. Please try again.");
+    } finally {
+      setLoadingMore(false);
+    }
   };
 
   const refreshLoadedPages = async (loadedCount: number) => {
@@ -102,7 +114,7 @@ export function NotificationsPageClient() {
       <div className="flex flex-wrap items-start justify-between gap-3"><div><h1 className="text-h1 font-semibold tracking-tight">Notifications</h1><p className="mt-1 text-body text-text-secondary">Recent household activity from the current and previous two Dhaka calendar months.</p></div>{unreadCount > 0 ? <Button aria-busy={markingAll} className="min-h-11 shrink-0" disabled={markingAll} onClick={() => void markAllRead()} type="button" variant="outline">{markingAll ? "Marking…" : "Mark all as read"}</Button> : null}</div>
       {markAllError ? <p className="text-sm text-danger" role="alert">Some notifications may still be unread. Please retry.</p> : null}
       {pages.notifications.length === 0 ? <div className="rounded-2xl border border-dashed px-6 py-16 text-center"><p className="font-medium">No notifications yet</p><p className="mt-2 text-sm text-text-secondary">New household activity will appear here.</p></div> : <div className="journey-notification-list overflow-hidden rounded-2xl"><div className="divide-y">{pages.notifications.map((notification) => <NotificationPageItem key={notification.notificationId} notification={notification} onOpen={openNotification} />)}</div></div>}
-      {pages.hasMore ? <div className="flex justify-center"><Button className="min-h-11" onClick={() => void loadMore()} variant="outline">Load more</Button></div> : null}
+      {pages.hasMore ? <div className="flex justify-center"><Button className="min-h-11" disabled={loadingMore || markingAll} onClick={() => void loadMore()} variant="outline">Load more</Button></div> : null}
     </PageContainer>
   );
 }

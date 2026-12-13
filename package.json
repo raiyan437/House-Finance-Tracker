@@ -15,6 +15,8 @@
     "test:architecture": "vitest run src/architecture/architecture.test.ts",
     "test:e2e": "playwright test",
     "benchmark:history": "node --conditions=react-server --import tsx scripts/benchmark-history.mts",
+    "appwrite:retention-check": "node --conditions=react-server --import tsx scripts/appwrite-retention-reconcile.mts",
+    "appwrite:backup": "node --conditions=react-server --import tsx scripts/appwrite-backup.mts",
     "appwrite:plan": "tsx src/infrastructure/appwrite/bootstrap/cli.ts plan",
     "appwrite:apply": "tsx src/infrastructure/appwrite/bootstrap/cli.ts apply",
     "appwrite:provision": "tsx scripts/appwrite-provision.mts",

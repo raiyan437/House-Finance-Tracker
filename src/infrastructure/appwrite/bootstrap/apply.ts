@@ -1,4 +1,4 @@
-import { AppwriteException, ProjectKeyScopes, Runtime, TablesDBIndexType, type TablesDB, type Storage, type Functions } from "node-appwrite";
+import { AppwriteException, Query, ProjectKeyScopes, Runtime, TablesDBIndexType, type TablesDB, type Storage, type Functions } from "node-appwrite";
 import {
   BUCKET,
   DATABASE_ID,
@@ -8,7 +8,7 @@ import {
   TABLES,
   type ColumnDefinition,
 } from "../schema/definitions";
-import type { SchemaPlan } from "./planner";
+import { appwriteSchemaReader, planSchemaApplication, type SchemaPlan } from "./planner";
 
 export interface AppwriteBootstrapClients {
   readonly tablesDB: TablesDB;
@@ -91,13 +91,31 @@ export async function applySchemaPlan(
     }
     if (plan.createBucket) performed.push(`bucket:create ${BUCKET.id} (private, deny-by-default)`);
     if (plan.createFunction) performed.push(`function:create ${MAINTENANCE_FUNCTION.id}`);
-    if (plan.createMetadataRow) performed.push(`schema_metadata:upsert ${SCHEMA_METADATA_ROW_ID} (version ${SCHEMA_VERSION})`);
+    if (plan.createMetadataRow) performed.push(`schema_metadata:publish ${SCHEMA_METADATA_ROW_ID} (version ${SCHEMA_VERSION})`);
     return { performed, skipped };
   }
 
   if (plan.errors.length > 0) throw new BootstrapFatalProvisioningError(plan.errors);
   if (plan.drifts.length > 0) {
     throw new BootstrapFatalProvisioningError(plan.drifts.map((drift) => `Refused schema drift: ${drift}`));
+  }
+
+  const markerKey = { databaseId: DATABASE_ID, tableId: "schema_metadata", rowId: SCHEMA_METADATA_ROW_ID };
+  const expected = plan.metadataRowVersion;
+  async function verifyVersion(transactionId?: string) {
+    const marker = await clients.tablesDB.getRow({ ...markerKey, transactionId });
+    if (Number(marker.version) !== expected) throw new BootstrapFatalProvisioningError(["Schema version changed. Re-plan before applying."]);
+  }
+  if (expected !== undefined) {
+    if (!Number.isInteger(expected) || expected < 1 || expected > SCHEMA_VERSION ||
+        (expected === SCHEMA_VERSION && plan.createMetadataRow)) {
+      throw new BootstrapFatalProvisioningError(["Unsupported schema transition."]);
+    }
+    await verifyVersion();
+  } else if (plan.inspectSettings && !plan.createDatabase) {
+    // A second bootstrap may have added tables since an empty database was inspected.
+    const existing = await clients.tablesDB.listTables({ databaseId: DATABASE_ID, queries: [Query.limit(1)] });
+    if (existing.tables.length) throw new BootstrapFatalProvisioningError(["Database is no longer empty. Re-plan before applying."]);
   }
 
   const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -119,7 +137,7 @@ export async function applySchemaPlan(
       "column",
       tableId,
       async () => {
-        const response = (await listOrEmpty(() => clients.tablesDB.listColumns({ databaseId: DATABASE_ID, tableId }), { columns: [], total: 0 })) as { columns: { key: string; status?: string }[] };
+        const response = (await listOrEmpty(() => clients.tablesDB.listColumns({ databaseId: DATABASE_ID, tableId, queries: [Query.limit(100)] }), { columns: [], total: 0 })) as { columns: { key: string; status?: string }[] };
         return Object.fromEntries(response.columns.map((column) => [column.key, column.status]));
       },
       columns.map((column) => column.key),
@@ -131,7 +149,7 @@ export async function applySchemaPlan(
       "index",
       tableId,
       async () => {
-        const response = (await listOrEmpty(() => clients.tablesDB.listIndexes({ databaseId: DATABASE_ID, tableId }), { indexes: [], total: 0 })) as { indexes: { key: string; status?: string }[] };
+        const response = (await listOrEmpty(() => clients.tablesDB.listIndexes({ databaseId: DATABASE_ID, tableId, queries: [Query.limit(100)] }), { indexes: [], total: 0 })) as { indexes: { key: string; status?: string }[] };
         return Object.fromEntries(response.indexes.map((index) => [index.key, index.status]));
       },
       indexKeys,
@@ -143,7 +161,7 @@ export async function applySchemaPlan(
     let lastStatus: string | undefined;
     let lastSize: number | undefined;
     while (Date.now() < deadline) {
-      const response = (await clients.tablesDB.listColumns({ databaseId: DATABASE_ID, tableId })) as {
+      const response = (await clients.tablesDB.listColumns({ databaseId: DATABASE_ID, tableId, queries: [Query.limit(100)] })) as {
         columns: { key: string; status?: string; size?: number }[];
       };
       const column = response.columns.find((candidate) => candidate.key === columnKey);
@@ -164,7 +182,7 @@ export async function applySchemaPlan(
     let lastStatus: string | undefined;
     let lastElements: readonly string[] | undefined;
     while (Date.now() < deadline) {
-      const response = (await clients.tablesDB.listColumns({ databaseId: DATABASE_ID, tableId })) as {
+      const response = (await clients.tablesDB.listColumns({ databaseId: DATABASE_ID, tableId, queries: [Query.limit(100)] })) as {
         columns: { key: string; status?: string; elements?: string[] }[];
       };
       const column = response.columns.find((candidate) => candidate.key === columnKey);
@@ -293,13 +311,30 @@ export async function applySchemaPlan(
     await indexBarrier(table.id, table.indexes.map((index) => index.key));
   }
   if (plan.createMetadataRow) {
-    await clients.tablesDB.upsertRow({
-      databaseId: DATABASE_ID,
-      tableId: "schema_metadata",
-      rowId: SCHEMA_METADATA_ROW_ID,
-      data: { version: SCHEMA_VERSION, appliedAt: new Date().toISOString() },
-    });
-    performed.push(`schema_metadata:upsert ${SCHEMA_METADATA_ROW_ID} (version ${SCHEMA_VERSION})`);
+    if (plan.inspectSettings) {
+      const reader = appwriteSchemaReader(clients);
+      // Validate the target shape before publishing its version, including a fresh bootstrap.
+      const ready = await planSchemaApplication({ ...reader, getSchemaVersionRow: async () => ({ version: SCHEMA_VERSION }) });
+      if (ready.drifts.length || ready.errors.length || ready.tables.length || ready.provisioning.length ||
+          ready.createDatabase || ready.createBucket || ready.createFunction || ready.existingCompleteTables.length !== TABLES.length) {
+        throw new BootstrapFatalProvisioningError(["Target resources are incomplete. Version marker withheld."]);
+      }
+    }
+    const data = { version: SCHEMA_VERSION, appliedAt: new Date().toISOString() };
+    if (expected === undefined) {
+      await clients.tablesDB.createRow({ ...markerKey, data });
+    } else {
+      const { $id: transactionId } = await clients.tablesDB.createTransaction({ ttl: 60 });
+      try {
+        await verifyVersion(transactionId);
+        await clients.tablesDB.updateRow({ ...markerKey, data, transactionId });
+        await clients.tablesDB.updateTransaction({ transactionId, commit: true });
+      } catch (error) {
+        await clients.tablesDB.updateTransaction({ transactionId, rollback: true }).catch(() => undefined);
+        throw error;
+      }
+    }
+    performed.push(`schema_metadata:publish ${SCHEMA_METADATA_ROW_ID} (version ${SCHEMA_VERSION})`);
   }
   return { performed, skipped };
 }

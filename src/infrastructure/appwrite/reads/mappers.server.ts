@@ -43,6 +43,13 @@ const PROVIDER_ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z
 
 export function providerInstant(value: unknown): ReturnType<typeof isoInstant> {
   if (typeof value !== "string" || !PROVIDER_ISO_INSTANT.test(value)) throw new Error("Provider datetime is not ISO 8601 with a timezone.");
+  // Date rolls invalid days into the next month. Validate the source calendar
+  // before applying the offset, which may itself move a valid instant by a day.
+  const date = value.slice(0, 10);
+  const midnight = new Date(`${date}T00:00:00Z`);
+  if (!Number.isFinite(midnight.getTime()) || midnight.toISOString().slice(0, 10) !== date || Number(value.slice(11, 13)) > 23) {
+    throw new Error("Provider datetime has an invalid calendar date or hour.");
+  }
   const parsed = new Date(value);
   if (Number.isNaN(parsed.getTime())) throw new Error("Provider datetime is not a real instant.");
   return isoInstant(parsed.toISOString());
@@ -114,7 +121,8 @@ export function mapMembership(raw: unknown): MembershipSnapshot {
     const value = membershipRow.parse(raw);
     if ((value.status === "active" && value.leftAt) || (value.status === "former" && !value.leftAt)) throw new Error("Membership lifecycle mismatch.");
     providerInstant(value.joinedAt); providerInstant(value.statusChangedAt); if (value.leftAt) providerInstant(value.leftAt);
-    return Object.freeze({ householdId: householdId(value.householdId), userId: userId(value.userId), role: value.role, status: value.status });
+    return Object.freeze({ householdId: householdId(value.householdId), userId: userId(value.userId), role: value.role, status: value.status,
+      ...(value.version > 1 ? { rejoinedAt: providerInstant(value.joinedAt) } : {}) });
   });
 }
 

@@ -80,7 +80,7 @@ const profileSchema = z.union([
   z.object({ recordVersion: z.literal(2), id: idText, displayName: trimmed, displayEmail: trimmed, emailKey: trimmed, version: safeInteger.refine((value) => value >= 1), createdAt: instantText, updatedAt: instantText }).strict(),
 ]);
 const householdSchema = z.object({ recordVersion, id: idText, name: trimmed, code: z.string(), createdAt: instantText, updatedAt: instantText, deletedAt: instantText.optional(), deletedByUserId: idText.optional() }).strict();
-const membershipSchema = z.object({ recordVersion, key: trimmed, householdId: idText, userId: idText, status: z.enum(["active", "former"]), role: z.enum(["leader", "member"]), activeMembershipUserKey: trimmed.optional() }).strict();
+const membershipSchema = z.object({ recordVersion, key: trimmed, householdId: idText, userId: idText, status: z.enum(["active", "former"]), role: z.enum(["leader", "member"]), activeMembershipUserKey: trimmed.optional(), rejoinedAt: z.string().optional() }).strict();
 const joinRequestFields = {
   id: idText,
   householdId: idText,
@@ -200,7 +200,7 @@ export const fromHouseholdRecord = (raw: unknown, key?: string): Household => {
   });
 };
 
-export const toMembershipRecord = (value: MembershipSnapshot): MembershipRecordV1 => ({ recordVersion: 1, key: membershipKey(value.householdId, value.userId), householdId: value.householdId, userId: value.userId, status: value.status, role: value.role, ...(value.status === "active" ? { activeMembershipUserKey: activeMembershipUserKey(value.userId) } : {}) });
+export const toMembershipRecord = (value: MembershipSnapshot): MembershipRecordV1 => ({ recordVersion: 1, key: membershipKey(value.householdId, value.userId), householdId: value.householdId, userId: value.userId, status: value.status, role: value.role, ...(value.rejoinedAt ? { rejoinedAt: value.rejoinedAt } : {}), ...(value.status === "active" ? { activeMembershipUserKey: activeMembershipUserKey(value.userId) } : {}) });
 export const fromMembershipRecord = (raw: unknown, key?: string): MembershipSnapshot => {
   const value = parsed(membershipSchema, raw, "memberships", key);
   return reconstructed("memberships", key, () => {
@@ -209,7 +209,7 @@ export const fromMembershipRecord = (raw: unknown, key?: string): MembershipSnap
     if (value.key !== membershipKey(household, user) || value.activeMembershipUserKey !== (value.status === "active" ? activeMembershipUserKey(user) : undefined)) {
       throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Stored membership keys are inconsistent.", { store: "memberships", key });
     }
-    return Object.freeze({ householdId: household, userId: user, status: value.status, role: value.role });
+    return Object.freeze({ householdId: household, userId: user, status: value.status, role: value.role, ...(value.rejoinedAt ? { rejoinedAt: isoInstant(value.rejoinedAt) } : {}) });
   });
 };
 

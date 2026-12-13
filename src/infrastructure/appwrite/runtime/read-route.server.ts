@@ -155,6 +155,7 @@ export async function runTrustedCommand<T>(
   request: NextRequest,
   schema: z.ZodType,
   handler: (context: ProductRequestContext, input: Record<string, unknown>) => Promise<T>,
+  bodyMode: "json" | "empty" = "json",
 ): Promise<NextResponse> {
   try {
     if (!assertSameOrigin(request)) {
@@ -166,12 +167,16 @@ export async function runTrustedCommand<T>(
     }
     throw error;
   }
-  let body: Record<string, unknown> = {};
+  let body: unknown;
   try {
-    const parsedBody = await request.json();
-    if (parsedBody !== null && typeof parsedBody === "object") body = parsedBody as Record<string, unknown>;
+    if (bodyMode === "empty") {
+      if ((await request.arrayBuffer()).byteLength !== 0) throw new Error("Unexpected body");
+      body = {};
+    } else {
+      body = await request.json();
+    }
   } catch {
-    body = {};
+    return NextResponse.json({ error: "The command payload is invalid." }, { status: 400, headers: NO_STORE_HEADERS });
   }
   const parsed = schema.safeParse(body);
   if (!parsed.success) {
@@ -208,6 +213,14 @@ export async function runTrustedCommand<T>(
 export const readInput = {
   id: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9._:-]+$/, "A valid identifier is required."),
   householdId: z.string().trim().min(1).max(64).regex(/^[A-Za-z0-9._:-]+$/, "A valid household identifier is required."),
+  timeZone: z.string().min(1).max(100).refine(timeZone => {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone });
+      return true;
+    } catch {
+      return false;
+    }
+  }, "Supply your browser time zone."),
   month: z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/, "A calendar month uses YYYY-MM."),
   includeDeleted: z.enum(["true", "false"]).default("false"),
   code: z.string().regex(/^\d{9}$/, "A household code must contain exactly nine digits."),

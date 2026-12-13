@@ -29,6 +29,7 @@ it("permanently purges expired expense records and their details while preservin
     await db.put("settlements", toSettlementRecord(confirmed));
     const recent = toExpenseRecord({ ...seed.expenses[0], expenseId: expenseId("cutoff-expense"), expenseDate: cutoff });
     await db.put("expenses", recent);
+    await db.put("expenseComments", { id: "older-comment", recordVersion: 1, householdId: house, expenseId: recent.id, authorUserId: SEEDED_USER_IDS.john, body: "Aged independently", createdAt: "2026-09-30T17:59:59.999Z" });
     const oldExpense = seed.expenses[0].expenseId;
     await db.put("expenseComments", { id: "old-comment", recordVersion: 1, householdId: house, expenseId: oldExpense, authorUserId: SEEDED_USER_IDS.john, body: "Expired details", createdAt: now });
     await db.put("notifications", { id: "old-expense-notice", recordVersion: 1, recipientUserId: SEEDED_USER_IDS.john, householdId: house, scope: "household", type: "expense-created", title: "Old expense", body: "Expired details", entityType: "expense", entityId: oldExpense, createdAt: now, readAt: null });
@@ -42,6 +43,14 @@ it("permanently purges expired expense records and their details while preservin
     const app = new HouseFinanceApplication({ repositories, session, atomic: new IndexedDbAtomicApplicationPersistence(db), values: { now: () => now, nextId: (kind) => `${kind}-${crypto.randomUUID()}`, nextHouseholdCodeCandidate: () => "000000001" } });
     const before = await financialContext(repositories, house);
     const beforePage = await app.settlements.getSettlementPage(house);
+    // A delayed worker cannot expose an old comment or the confirmed payment.
+    const retainedId = expenseId(recent.id);
+    expect(await app.expenses.listExpenseComments(retainedId)).toEqual([]);
+    expect((await app.expenses.getExpense(retainedId)).commentCount).toBe(0);
+    expect(await app.settlements.listHouseholdSettlements(house)).toEqual([seed.settlement]);
+    await db.put("expenseComments", { id: "boundary-comment", recordVersion: 1, householdId: house,
+      expenseId: recent.id, authorUserId: SEEDED_USER_IDS.john, body: "At the cutoff", createdAt: "2026-09-30T18:00:00.000Z" });
+    expect((await app.expenses.getExpense(retainedId)).commentCount).toBe(1);
     await purgeExpiredLocalExpenses(db, cutoff);
     await purgeExpiredLocalExpenses(db, cutoff);
 
@@ -54,8 +63,11 @@ it("permanently purges expired expense records and their details while preservin
     expect(await db.getAll("expenses")).toEqual([recent]);
     expect(await db.get("personalExpenses", [SEEDED_USER_IDS.john, "expired-private"])).toBeUndefined();
     expect(await db.get("personalExpenses", [SEEDED_USER_IDS.john, "cutoff-private"])).toBeDefined();
-    expect(await db.get("personalSalaries", [SEEDED_USER_IDS.john, "2026-09"])).toBeDefined();
-    for (const store of ["expenseComments", "receiptMetadata", "receiptBlobs", "expenseCardPrivateDetails", "notifications", "commandOutcomes"] as const) {
+    expect(await db.get("personalSalaries", [SEEDED_USER_IDS.john, "2026-09"])).toBeUndefined();
+    expect(beforePage.history).toHaveLength(0);
+    expect(await app.expenses.listExpenseComments(retainedId)).toMatchObject([{ body: "At the cutoff" }]);
+    expect(await db.count("expenseComments")).toBe(1);
+    for (const store of ["receiptMetadata", "receiptBlobs", "expenseCardPrivateDetails", "notifications", "commandOutcomes"] as const) {
       expect(await db.count(store), store).toBe(0);
     }
     expect(await db.count("auditEvents")).toBe(1);

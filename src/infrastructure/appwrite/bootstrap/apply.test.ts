@@ -19,6 +19,7 @@ function emptyReader(): AppwriteSchemaReader {
 function recordingClients(
   initialColumns: { tableId: string; key: string; status: string; size?: number; type?: string; elements?: readonly string[]; required?: boolean }[] = [],
   initialIndexes: { tableId: string; key: string; status: string }[] = [],
+  version?: number,
 ): AppwriteBootstrapClients & { calls: string[] } {
   const calls: string[] = [];
   const columns = structuredClone(initialColumns);
@@ -82,7 +83,11 @@ function recordingClients(
       column.required = required;
       column.status = "available";
     },
-    upsertRow: async ({ rowId }: { rowId: string }) => {
+    getRow: async () => ({ version }),
+    createTransaction: async () => ({ $id: "migration" }),
+    updateTransaction: async () => {},
+    updateRow: async ({ rowId }: { rowId: string }) => { calls.push(`row:${rowId}`); },
+    createRow: async ({ rowId }: { rowId: string }) => {
       calls.push(`row:${rowId}`);
     },
   } as unknown as TablesDB;
@@ -149,6 +154,21 @@ function completeIndexes() {
 }
 
 describe("schema bootstrap applier", () => {
+  it("does no work if an upgrade plan was superseded by a newer schema", async () => {
+    const stale = { ...await planSchemaApplication(emptyReader()), createDatabase: false, metadataRowVersion: SCHEMA_VERSION - 1 };
+    const clients = recordingClients([], [], SCHEMA_VERSION + 1);
+    await expect(applySchemaPlan(stale, clients, { dryRun: false })).rejects.toThrow(/version changed/i);
+    expect(clients.calls).toEqual([]);
+  });
+
+  it("refuses to bootstrap over tables added after the initial plan", async () => {
+    const stale = { ...await planSchemaApplication(emptyReader()), createDatabase: false, inspectSettings: true };
+    const clients = recordingClients();
+    Object.assign(clients.tablesDB, { listTables: async () => ({ tables: [{ $id: "schema_metadata" }] }) });
+    await expect(applySchemaPlan(stale, clients, { dryRun: false })).rejects.toThrow(/no longer empty/i);
+    expect(clients.calls).toEqual([]);
+  });
+
   it("performs no remote calls during dry-run and still reports the full ordered plan", async () => {
     const clients = recordingClients();
     const plan = await planSchemaApplication(emptyReader());
@@ -157,7 +177,7 @@ describe("schema bootstrap applier", () => {
     expect(result.performed[0]).toBe(`database:create ${DATABASE_ID}`);
     expect(result.performed).toContain(`column:create expenses.amountPoisha (bigint)`);
     expect(result.performed).toContain(`bucket:create ${BUCKET.id} (private, deny-by-default)`);
-    expect(result.performed.at(-1)).toBe(`schema_metadata:upsert ${SCHEMA_METADATA_ROW_ID} (version ${SCHEMA_VERSION})`);
+    expect(result.performed.at(-1)).toBe(`schema_metadata:publish ${SCHEMA_METADATA_ROW_ID} (version ${SCHEMA_VERSION})`);
     expect(result.performed.filter((action) => action.startsWith("table:create")).length).toBe(TABLES.length);
   });
 
@@ -173,7 +193,7 @@ describe("schema bootstrap applier", () => {
   });
 
   it("widens an approved string column, verifies readiness, then writes metadata last", async () => {
-    const clients = recordingClients(completeColumnsWithLegacyHouseholdName(), completeIndexes());
+    const clients = recordingClients(completeColumnsWithLegacyHouseholdName(), completeIndexes(), 2);
     const plan: SchemaPlan = {
       databaseExists: true,
       createDatabase: false,
@@ -198,7 +218,7 @@ describe("schema bootstrap applier", () => {
   });
 
   it("withholds metadata when an approved widening fails", async () => {
-    const clients = recordingClients(completeColumnsWithLegacyHouseholdName(), completeIndexes());
+    const clients = recordingClients(completeColumnsWithLegacyHouseholdName(), completeIndexes(), 2);
     const tablesDB = clients.tablesDB as unknown as { updateStringColumn: () => Promise<void> };
     tablesDB.updateStringColumn = async () => { throw new Error("provider rejected widening"); };
     const plan: SchemaPlan = {
@@ -214,7 +234,7 @@ describe("schema bootstrap applier", () => {
   });
 
   it("widens Profile Display Name, verifies capacity availability, then writes Schema V5 metadata last", async () => {
-    const clients = recordingClients(completeColumnsWithLegacyProfileDisplayName(), completeIndexes());
+    const clients = recordingClients(completeColumnsWithLegacyProfileDisplayName(), completeIndexes(), 4);
     const plan: SchemaPlan = {
       databaseExists: true, createDatabase: false, tables: [], existingCompleteTables: [],
       bucketExists: true, createBucket: false, functionExists: true, createFunction: false,
@@ -229,7 +249,7 @@ describe("schema bootstrap applier", () => {
   });
 
   it("expands the approved Expense enum additively, verifies the values, then writes metadata last", async () => {
-    const clients = recordingClients(completeColumnsWithLegacyExpenseCategories(), completeIndexes());
+    const clients = recordingClients(completeColumnsWithLegacyExpenseCategories(), completeIndexes(), 8);
     const plan: SchemaPlan = {
       databaseExists: true, createDatabase: false, tables: [], existingCompleteTables: [],
       bucketExists: true, createBucket: false, functionExists: true, createFunction: false,
@@ -250,7 +270,7 @@ describe("schema bootstrap applier", () => {
   });
 
   it("adds only the optional Manual Expense column and advances metadata after readiness", async () => {
-    const clients = recordingClients(completeColumnsWithoutManualSource(), completeIndexes());
+    const clients = recordingClients(completeColumnsWithoutManualSource(), completeIndexes(), 9);
     const expenseTable = TABLES.find((table) => table.id === "expenses")!;
     const sourceColumn = expenseTable.columns.find((column) => column.key === "manualSourceJson")!;
     const plan: SchemaPlan = {
@@ -272,7 +292,7 @@ describe("schema bootstrap applier", () => {
   });
 
   it("keeps Schema V4 metadata when the Profile widening never becomes available", async () => {
-    const clients = recordingClients(completeColumnsWithLegacyProfileDisplayName(), completeIndexes());
+    const clients = recordingClients(completeColumnsWithLegacyProfileDisplayName(), completeIndexes(), 4);
     const originalListColumns = (clients.tablesDB as unknown as { listColumns: (input: { tableId: string }) => Promise<{ columns: unknown[] }> }).listColumns;
     (clients.tablesDB as unknown as { listColumns: (input: { tableId: string }) => Promise<{ columns: unknown[] }> }).listColumns = async (input) => {
       const result = await originalListColumns(input);

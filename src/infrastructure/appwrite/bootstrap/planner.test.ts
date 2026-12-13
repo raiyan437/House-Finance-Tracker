@@ -62,6 +62,28 @@ const LEGACY_EXPENSE_CATEGORIES = ["internet", "gas", "groceries", "food", "ente
 const V9_EXPENSE_CATEGORIES = ["internet", "electricity", "gas", "groceries", "food", "entertainment", "cigarettes", "pets", "repairs", "housing", "loan", "others"];
 
 describe("schema bootstrap planner", () => {
+  it("rejects a future version and detects same-name index and ACL drift", async () => {
+    const tables = Object.fromEntries(TABLES.map(table => [table.id, {}]));
+    const reader = readerFrom({ database: true, bucket: true, fn: true, tables, schemaVersion: SCHEMA_VERSION + 1 });
+    const baseline = reader.listIndexes;
+    reader.listIndexes = async (db, table) => (await baseline(db, table)).map(index => ({ ...index, columns: ["wrong"], type: "unique" }));
+    reader.getBucket = async () => ({ id: BUCKET.id, $permissions: ["changed"] });
+    const plan = await planSchemaApplication(reader);
+    expect(plan.createMetadataRow).toBe(false);
+    expect(plan.errors.join(" ")).toContain("Unsupported schema version");
+    expect(plan.drifts.join(" ")).toContain("index");
+    expect(plan.drifts.join(" ")).toContain("$permissions");
+  });
+  it("does not certify unreadable readiness or a scalar column changed to an array", async () => {
+    const reader = readerFrom({ database: true, tables: {
+      profiles: { columnOverrides: { displayName: { array: true, status: "unknown" } } },
+      schema_metadata: {},
+    }, schemaVersion: SCHEMA_VERSION });
+    const plan = await planSchemaApplication({ ...reader, inspectSettings: true });
+    expect(plan.errors.join(" ")).toContain("profiles.displayName has incomplete metadata");
+    expect(plan.drifts.join(" ")).toContain("profiles.displayName must be scalar");
+  });
+
   it("plans every resource as a create against an empty project", async () => {
     const plan = await planSchemaApplication(EMPTY_STATE);
     expect(plan.createDatabase).toBe(true);

@@ -5,7 +5,8 @@ import { generateSettlementRecommendations } from "@/domain/balances/settlement-
 import { toBalanceExpense } from "@/domain/records/domain-records";
 import type { HouseholdId, UserId } from "@/domain/shared/identifiers";
 import type { IsoInstant } from "@/domain/shared/instant";
-import { currentLocalCalendarMonth, type CalendarMonth } from "./calendar-month";
+import { expenseDateWindowAt, retainedInstantAt } from "@/domain/dates/business-calendar";
+import { calendarMonth, localCalendarMonthFromInstant, type CalendarMonth } from "./calendar-month";
 import {
   buildDashboardPageView,
   buildMonthlyReportPageView,
@@ -18,6 +19,7 @@ export class HouseholdAnalyticsApplicationService {
   constructor(
     private readonly repositories: ApplicationRepositories,
     private readonly session: CurrentSession,
+    private readonly now: () => IsoInstant,
   ) {}
 
   private async source(householdId: HouseholdId): Promise<AnalyticsSourceSnapshot> {
@@ -57,8 +59,15 @@ export class HouseholdAnalyticsApplicationService {
     });
   }
 
-  async getDashboard(householdId: HouseholdId, selectedMonth: CalendarMonth): Promise<DashboardPageView> {
-    return buildDashboardPageView(await this.source(householdId), selectedMonth, currentLocalCalendarMonth());
+  async getDashboard(householdId: HouseholdId, selectedMonth: CalendarMonth, monthOfInstant = localCalendarMonthFromInstant): Promise<DashboardPageView> {
+    const now = this.now();
+    const window = expenseDateWindowAt(now);
+    const earliest = calendarMonth(window.earliestAllowedDate.slice(0, 7));
+    const latest = calendarMonth(window.latestAllowedDate.slice(0, 7));
+    const current = monthOfInstant(now);
+    const month = current < earliest || current > latest ? latest : current;
+    const selected = selectedMonth < earliest || selectedMonth > latest ? month : selectedMonth;
+    return buildDashboardPageView(await this.source(householdId), selected, month, earliest);
   }
 
   async getMonthlyReport(
@@ -66,6 +75,8 @@ export class HouseholdAnalyticsApplicationService {
     selectedMonth: CalendarMonth,
     localMonthOfInstant: (instant: IsoInstant) => CalendarMonth,
   ): Promise<MonthlyReportPageView> {
-    return buildMonthlyReportPageView(await this.source(householdId), selectedMonth, localMonthOfInstant, currentLocalCalendarMonth());
+    const now = this.now();
+    const earliest = calendarMonth(expenseDateWindowAt(now).earliestAllowedDate.slice(0, 7));
+    return buildMonthlyReportPageView(await this.source(householdId), selectedMonth, localMonthOfInstant, localMonthOfInstant(now), earliest, retainedInstantAt(now));
   }
 }

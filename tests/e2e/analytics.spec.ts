@@ -200,14 +200,22 @@ test("Spending Trend retains every day with readable phone labels and aligned en
   }
 });
 
+test("expired months hide settlement activity without presenting missing spending as zero", async ({ page }) => {
+  await page.goto("/reports/monthly?month=2026-02");
+  await expect(page.getByText("Spending history is unavailable for this month.")).toBeVisible();
+  await expect(page.getByText("Settlement activity during February 2026")).toHaveCount(0);
+  await expect(page.locator('[data-slot="daily-spending-chart"]')).toHaveCount(0);
+});
+
 test("Spending Trend uses the actual last day for every calendar month", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const month of [
     { value: "2026-02", dayCount: 28 },
-    { value: "2028-02", dayCount: 29 },
     { value: "2026-04", dayCount: 30 },
     { value: "2026-08", dayCount: 31 },
+    { value: "2028-02", dayCount: 29 },
   ]) {
+    await page.clock.setFixedTime(new Date(`${month.value}-13T12:00:00.000Z`));
     await page.goto(`/reports/monthly?month=${month.value}`);
     await expect(page.getByRole("img", { name: new RegExp(`day 1 through day ${month.dayCount}`) })).toBeVisible();
     const { chart } = await expectDailyDayLabels(page, month.dayCount);

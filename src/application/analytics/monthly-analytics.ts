@@ -189,12 +189,13 @@ export function calculateSettlementActivity(
   settlements: readonly SettlementRecord[],
   month: CalendarMonth,
   localMonthOfInstant: (instant: IsoInstant) => CalendarMonth,
+  cutoff?: IsoInstant,
 ): SettlementActivity {
   const terminal = (status: Exclude<SettlementStatus, "pending">) => settlements.filter(
-    (record) => record.status === status && record.resolvedAt && localMonthOfInstant(record.resolvedAt) === month,
+    (record) => record.status === status && record.resolvedAt && (!cutoff || record.resolvedAt >= cutoff) && localMonthOfInstant(record.resolvedAt) === month,
   );
   return Object.freeze({
-    claimsCreated: bucket(settlements.filter((record) => localMonthOfInstant(record.createdAt) === month)),
+    claimsCreated: bucket(settlements.filter((record) => (!cutoff || record.createdAt >= cutoff) && localMonthOfInstant(record.createdAt) === month)),
     confirmed: bucket(terminal("confirmed")),
     rejected: bucket(terminal("rejected")),
     cancelled: bucket(terminal("cancelled")),

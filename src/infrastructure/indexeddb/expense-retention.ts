@@ -1,5 +1,6 @@
 import { ApplicationError } from "@/application/errors/application-error";
 import { calculateHouseholdBalances, carryExpenseBalances } from "@/domain/balances/calculate-household-balances";
+import { dhakaMidnight } from "@/domain/dates/business-calendar";
 import type { ExpenseDate } from "@/domain/dates/expense-date";
 import { toBalanceExpense } from "@/domain/records/domain-records";
 import { householdId } from "@/domain/shared/identifiers";
@@ -13,7 +14,7 @@ export const EXPENSE_RETENTION_CUTOFF_KEY = "expense-retention-cutoff";
 
 export async function purgeExpiredLocalExpenses(db: IDBPDatabase<HouseFinanceDatabase>, cutoff: ExpenseDate): Promise<void> {
   const tx = db.transaction([
-    "appMeta", "expenses", "personalExpenses", "carriedExpenseBalances", "memberships", "settlements",
+    "appMeta", "expenses", "personalExpenses", "personalSalaries", "carriedExpenseBalances", "memberships", "settlements",
     "expenseComments", "expenseCardPrivateDetails", "receiptMetadata", "receiptBlobs", "auditEvents", "notifications", "commandOutcomes",
   ], "readwrite");
   try {
@@ -53,18 +54,25 @@ export async function purgeExpiredLocalExpenses(db: IDBPDatabase<HouseFinanceDat
       }
     }
 
-    if (expired.length > 0) {
-      const receipts = tx.objectStore("receiptMetadata");
-      const comments = tx.objectStore("expenseComments");
-      const receiptIds = new Set<string>();
-      const commentIds = new Set<string>();
+    const instant = dhakaMidnight(cutoff);
+    const salaries = tx.objectStore("personalSalaries");
+    for (const [owner, month] of await salaries.getAllKeys()) {
+      if (month < cutoff.slice(0, 7)) await salaries.delete([owner, month]);
+    }
+    const receipts = tx.objectStore("receiptMetadata");
+    const comments = tx.objectStore("expenseComments");
+    const receiptIds = new Set((await receipts.getAll())
+      .filter(row => row.createdAt < instant || expenseIds.has(row.expenseId)).map(row => row.id));
+    const commentIds = new Set((await comments.getAll())
+      .filter(row => row.createdAt < instant || expenseIds.has(row.expenseId)).map(row => row.id));
+    const notifications = tx.objectStore("notifications");
+    for (const notice of await notifications.getAll()) {
+      if (notice.createdAt < instant || (notice.entityType === "expense" && notice.entityId && expenseIds.has(notice.entityId))) {
+        await notifications.delete(notice.id);
+      }
+    }
+    if (expired.length || receiptIds.size || commentIds.size) {
       for (const { id } of expired) {
-        const [attachedReceipts, attachedComments] = await Promise.all([
-          receipts.index("expenseId").getAllKeys(id),
-          comments.index("expenseCreatedAtId").getAllKeys(IDBKeyRange.bound([id], [id, []], false, true)),
-        ]);
-        for (const key of attachedReceipts) receiptIds.add(key);
-        for (const key of attachedComments) commentIds.add(key);
         await tx.objectStore("expenseCardPrivateDetails").delete(id);
         await expenses.delete(id);
       }
@@ -76,18 +84,14 @@ export async function purgeExpiredLocalExpenses(db: IDBPDatabase<HouseFinanceDat
       for (const id of commentIds) await comments.delete(id);
 
       const audits = tx.objectStore("auditEvents");
-      const notifications = tx.objectStore("notifications");
       const commands = tx.objectStore("commandOutcomes");
       for (const audit of await audits.getAll()) {
         if ((audit.aggregateType === "expense" && expenseIds.has(audit.aggregateId)) ||
             (audit.aggregateType === "receipt" && receiptIds.has(audit.aggregateId))) await audits.delete(audit.id);
       }
-      for (const notice of await notifications.getAll()) {
-        if (notice.entityType === "expense" && notice.entityId && expenseIds.has(notice.entityId)) await notifications.delete(notice.id);
-      }
       for (const outcome of await commands.getAll()) {
-        if ((outcome.commandType === "create-expense" && expenseIds.has(outcome.resourceId)) ||
-            (outcome.commandType === "upload-receipt" && receiptIds.has(outcome.resourceId)) ||
+        if ((["create-expense", "edit-expense", "delete-expense"].includes(outcome.commandType) && expenseIds.has(outcome.resourceId)) ||
+            (["upload-receipt", "remove-receipt"].includes(outcome.commandType) && receiptIds.has(outcome.resourceId)) ||
             (outcome.commandType === "create-expense-comment" && commentIds.has(outcome.resourceId))) await commands.delete(outcome.key);
       }
     }

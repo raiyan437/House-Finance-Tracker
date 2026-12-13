@@ -1,8 +1,125 @@
 # Active Implementation Plan
 
-## Approved production deployment — Combined Appwrite release
+## Authorized combined production release · 13 December 2026
+
+The owner approved publishing and merging the verified 38 fixes, then deploying the Site and the maintenance Function to Appwrite. This supersedes the local-only restriction for this release. Keep Schema V12, existing access and the hourly schedule.
+
+1. Compare the source tree with main, check for private data, verify deployment baselines, backup, quota, health and exact member balances. Run CI on the candidate.
+2. Stage compatible artifacts without activation. Check the identifiers, readiness and service activity before cutover. Preserve rollback targets and avoid overlapping receipt writers.
+3. Verify the public and protected routes, retained reads, active deployment IDs, worker executions, file and database reconciliation and per-member balances. Keep production tests free of synthetic financial entries. Record the scope of provider evidence separately from simulations.
+
+## Rolling retention and verified Appwrite cleanup · 13 December 2026
+
+The owner approved all eleven findings, the proposed three-month policy and production removal of verified redundant rows, including the confirmed test remnants. Preserve the prior 27 fixes and the exact per-member ledger.
+
+1. Establish scope, recovery and baseline. Require a verified private copy before cleanup.
+2. Apply the approved time window to reads, UI, local storage and scheduled maintenance. Prove cutoff, restart and financial invariants with fixtures.
+3. Reconcile all related stores. Dry-run the narrow operator cleanup and revalidate identities, dependencies and balances before and after each bounded transaction. Stop on drift.
+4. Verify local release gates. The owner directed that both sets of code changes stay local. No push, deployment, service pause, permission or plan change. Use a private online recovery copy with identical row and file reads around content verification. Keep the paused-writer gate for certified exports and all restores.
+
+### Implementation and verification
+
+- Findings 1, 3 and 5–7 covered confirmed test leftovers, reconciliation and obsolete guards. The operator compared all 19 tables and eight stored files with a verified private copy. A dry run identified 11 test notifications, 11 test audit events, 11 test command outcomes, 122 expired authentication rate windows, ten unused receipt counters and twelve obsolete upload command guards. Five bounded transactions removed only those rows. All other rows and binary checksums matched. The independent read-only check reported no exceptions and an unchanged balance digest across both households. Scheduled cleanup only removes recognized obsolete guards after checking their dependencies. Unexpected missing references are reported for review.
+- Findings 2 and 9 covered independent expiration of receipt content, metadata, comments and salary, plus earlier parent expiry. The local worker drains dependent records in batches and retries file deletion. Reads use Dhaka cutoffs before physical deletion. The December boundary is October 1 at 00:00 in Dhaka, inclusive.
+- Findings 4, 8 and 10 covered settled history, stale month selection and disclosure. Filter completed payments after computing all balances and locks. Preserve outstanding actions and current profile images. Expired reports display an unavailable notice. A stale Dashboard selection returns to a retained month. Updated screens explain which history is permanently removed.
+- Finding 11 covered recovery. The operator verified private before and after copies including every stored receipt and avatar. Online copies compare repeated inventories while writers stay active. The controlled export and isolated restore requirements remain in force. Kept both copies for rollback outside Git. The copies are manual and contain no Auth credentials.
+- The local rehearsal applied December, January, February and March cutoffs twice each to the post-cleanup copy. All member balances and the four confirmed payments remained intact. Appwrite accepted the new query shapes against Schema V12 in read-only checks. The Site and Function remain undeployed for this change. No recurring backup, live restore or new resources were configured.
+- TypeScript, ESLint and both local build configurations passed. Vitest passed 1,051 tests across 124 files. Additional assertions for comment visibility at midnight and pending settlement access passed in a focused rerun. Playwright passed 66 Appwrite fixtures across three browsers and 46 local Chromium journeys for analytics, expenses, settlements and Personal, with retries disabled. An earlier local production-server trial could not run eight identity-switching tests because the switcher is development-only. All eight passed with the standard development server. A repeat live reconciliation still showed no exceptions and the original balance digest.
+
+## Production and Appwrite remediation
+
+The owner authorized all 27 changes on 12 December 2026 and approved leader-authorized rejoining for issue 24. The [five-phase plan](PRODUCTION_APPWRITE_REMEDIATION_PLAN_2026-12-12.md) contains the detailed acceptance and rollback checks. The changes are in the local working tree based on `9295c13`. That phase made no changes to production data, deployment, schema, schedule or permissions. The subsequent operator cleanup is recorded above.
+
+### Implementation record · 13 December 2026
+
+TypeScript, ESLint, the local production build and the Appwrite production build passed. Vitest passed all 1,046 tests in 124 files. Playwright passed all 251 local journeys and 66 Appwrite fixtures across Chromium, Firefox and WebKit with retries disabled. A temporary configuration extended the development server startup wait on this machine. The browser assertions kept their original timeouts. One receipt-edit unit test hit its default five-second timeout under concurrent browser load. Its focused rerun and the complete standalone test run passed unchanged.
+
+The December 13 read-only checks covered the current production rows, schema and stored expense outcomes. Browser mutations, worker failures and recovery exercises used fixtures. Production verification remains separate from these local results.
+
+| Issue | Implemented behavior | Evidence or remaining check |
+| --- | --- | --- |
+| 1 | Both expense routes accept the item list and shared participants. Exact integer allocations still pass through domain validation. | Create/edit handler, mixed allocation and persistence fixtures. |
+| 2 | The repository and post-commit lookup share a validator for outcome identity and offset timestamps. | All 71 stored expense outcomes read successfully in the latest read-only replay. |
+| 3 | Format 4 includes all 19 V12 tables, including empty tables, Personal, carry and notifications. | A frozen V12 fixture checks every omitted table, duplicate IDs, required fields and provider-only fields. Keep v3 for diagnostics only. |
+| 4 | Logical removal and a private file-cleanup marker commit together before physical deletion. Immediate cleanup, retry and the worker use the same identity. | Storage failure and replay fixtures. Preserve pending markers through release. |
+| 5 | The client sends the expected household. The server rechecks current membership, role, requested ID and audit scope inside the transaction. | Stale removal rolls back. Refresh old clients before issuing a new unscoped command. |
+| 6 | The trusted handler checks completed acknowledgments before transition checks and after uncertain failures. | Five lost-response scenarios with changed-intent rejection. |
+| 7 | Generated notification text fits storage bounds while preserving graphemes and full source data. | Long names, emoji and bounded-copy tests. |
+| 8 | Join rejection is a private account message. Older decisions are redacted on read. | Visibility, unread count and mark-read checks. No historical rewrite. |
+| 9 | Pagination scans until enough visible results are found. Load more continues from the last visible ID. | Hidden pages, lookahead, latest count, expired and former-member visibility tests. |
+| 10 | Reports use the viewer's time zone for settlement timestamps. | The same instant falls in different months in Dhaka and UTC. |
+| 11 | Missing spending history and unavailable comparison months are explicit. Settlement history remains readable. | Retention boundary, report rendering and calendar-length fixtures. |
+| 12 | A complete read probes past 5,000 and fails on overflow or a stalled continuation. Bounded reads stay bounded. | Boundary cases from zero through 5,001, including exactly 5,000. |
+| 13 | Guard release treats only typed row absence as already released. | Provider failure and identity mismatch tests. Read-only membership and pending guard comparison found no missing or extra guards. |
+| 14 | The real planner checks paged metadata, index definitions, readiness, access settings, bucket and Function configuration. | The read-only V12 plan reports 19 complete tables and zero drift or errors. |
+| 15 | Apply rejects stale plans, rechecks the starting version and publishes the marker last. Upgrades use a transaction. | Future-version, concurrent bootstrap, readiness and failed migration cases. |
+| 16 | Recovery checks paused Site and Function writers before and after processing, then compares independent row and Storage inventories. | Equal-count edit was refused in the local rehearsal. Operator scripts must remain stopped throughout. |
+| 17 | Image decoding and checksum checks precede upload with an allowed extension. | Local round trip of JPEG, PNG and WebP with original file IDs. |
+| 18 | Avatar pointer checks accept missing, null and empty absence representations and verify real ownership. | Four profile states in one rehearsal. |
+| 19 | Restore checks the project, empty target and marker, uses create-only rows and re-reads rows, files, permissions and balances. | A second import into the same test target was refused. Appwrite Auth identities require separate recovery. |
+| 20 | Usage writers advance the shared project revision. The worker discards a stale calculation and retries with fresh inputs. | Concurrent upload, counter repair and clean repeat test. Pending deletion bytes remain reserved for admission. |
+| 21 | Maintenance expires recognized auth-rate windows after a 24-hour grace period in bounded batches. | Read-only preview found 122 eligible records. No records were removed. |
+| 22 | Mark-all-read requires zero request bytes. JSON commands retain their own parsing and validation. | Supplied bodies including malformed JSON, whitespace and primitives fail without a mutation. |
+| 23 | Private staging is verified before rename. Failed exports clean up and stopped local runs can be discarded explicitly. | Failure cleanup and active, abandoned and completed directory checks on Windows. |
+| 24 | A fresh approved request restores the existing membership as an ordinary member after zero-balance, pending-settlement, capacity and single-household checks. | Both adapters cover former leaders. Prior-period financial edits remain locked. Prior requests and audit events survive. |
+| 25 | Deletion checks each past and present member's exact balance before mutating active memberships or carry. | Opposing former positions of +100 and −100 poisha block deletion. |
+| 26 | Household commands filter membership at TablesDB and reject out-of-scope results. | Scoped membership, malformed data and cross-household tests. |
+| 27 | Compaction checks historical members before cleanup, recomputes paid minus shares independently and verifies the actual staged carry and source deletion. | A skipped write causes rollback. Retention reconciliation found two households, three carry rows and no expired expense rows. |
+
+### Provider and release checks still pending
+
+- The backup and restore rehearsal used the actual CLIs against a local synthetic HTTP fixture. No disposable Appwrite project was configured. Rehearse on a separate project before relying on these tools for disaster recovery.
+- The operator credential returned HTTP 401 when listing Sites. Check Site and Function read access before scheduling downtime. Backups and isolated restores refuse unverified or active writers. The tools do not toggle availability. In an approved window pause other writers, wait for running requests and the maintenance lease to drain, and restore service even if verification fails.
+- Run `npx tsx scripts/appwrite-backup.mts --verify <directory>` on a published archive. After process loss, `--discard-incomplete <staging-name> --yes` accepts only a verified abandoned local child of the configured backup parent. Keep the completed archive and verify its restore independently.
+- Release the compatible Site and worker under the [rollout checklist](PRODUCTION_APPWRITE_REMEDIATION_PLAN_2026-12-12.md#release-order-and-rollback). Verify the deployed identities, signed-in flows, quota reconciliation, cleanup, two scheduled executions and before/after balances. No schema migration is required for these changes.
+
+## Completed planning — Production and Appwrite audit, 2026-12-12
+
+The [remediation plan for all 27 findings](PRODUCTION_APPWRITE_REMEDIATION_PLAN_2026-12-12.md) follows the December 9 audit in order. It covers each fix, existing data, Appwrite verification, release dependencies and rollback. The owner subsequently approved local implementation and the issue 24 rejoin rule.
+
+## Completed urgent production hotfix — Cardless Personal expense reads, 2026-12-08
+
+The owner requests a fix and prompt redeployment for the recurring Personal load error. The active timestamp hotfix remains live. A read-only replay across all six profiles reproduced a new failure in December on a Cardless row whose provider columns were an empty Card ID and a null snapshot. Normalize that exact absence representation at the Personal provider boundary. Keep strict validation for incomplete Card references. Regression coverage must combine Cardless and Card-linked rows, including Appwrite datetime offsets, and exercise clearing a Card.
+
+Both offset-timestamp GET regressions and the cardless Edit regression returned HTTP 500 before the patch. All three returned HTTP 200 with the patch, while incomplete Card references still failed validation. The local Appwrite build, 993 Vitest tests, lint, TypeScript and all 66 Appwrite browser fixtures passed. A separate browser smoke used the actual Next.js routes with an HTTPS Appwrite fixture and rendered both expense types in Chromium, Firefox and WebKit. The expense date layout case that failed on the prior main CI run passed on all three engines in the local fixture suite. The [exact candidate's hosted verification job](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/48123010195/job/147678419590) passed. The urgent release used the completed equivalent local browser suite while the hosted browser jobs continued.
+
+Candidate `9295c13df6f63ff7200a29aef9b90f779413242d` and the [PR #9](https://github.com/raiyan437/House-Finance-Tracker/pull/9) squash merge `5ea56fc2beab378d4795e0a9183244373e083fe7` share the exact tree `69004cb90a85ad4365a83359dd3d1ae5c490bd04`. The Free quota had approximately 954 MB in use before staging. Appwrite distributed Site deployment `6b1843c8b59972d549c4` to all six edge regions before activation. The preceding timestamp hotfix `6b183d3c2962dcf56bc4` remains available for rollback.
+
+After activation, the same signed-in account that showed the error rendered all three saved December expenses, one cardless and two Card-linked, and could open the cardless Edit form. All three retained months loaded. Dashboard, Expenses, Cards and Settlements passed signed-in smoke checks. Fourteen page probes and ten anonymous API probes passed on the new deployment. All 18 account-month read-only replays passed and the Household balance digest matched the pre-release baseline. Production verification did not write financial records. Schema and maintenance required no changes.
+
+## Completed production rollout — Personal timestamp hotfix, 2026-12-08
+
+The owner authorized release after verification. Appwrite showed approximately 677 MB used in the last six hours against the 2 GB Free allowance. Deploy on push was off, with `npm ci --include=dev` and `npm run build:appwrite` saved. Schema V12 had zero drift, and the hourly maintenance Function was enabled on `6b16f69c4a016542c705`.
+
+[Pull request #8](https://github.com/raiyan437/House-Finance-Tracker/pull/8) passed [all three hosted CI jobs](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/48112718001), covering 991 Vitest tests, 250 cross-browser journeys, and 66 Appwrite fixtures. The duplicate push run passed verification and the 250 journeys. Its session job was canceled during browser dependency installation, and the same job passed on the PR. Candidate `8f344d1a54ee4f62d2c86b09789df556a4ccae60` and squash merge `65286a88c16a0f8cd68e22d58a6285773b54d853` have the same tree `c335faace712584062b2213c4b09b581b33e7f4f`.
+
+Appwrite built Site deployment `6b183d3c2962dcf56bc4` inactive from the verified candidate and distributed it to all six edge regions. It was activated after the exact-tree comparison. The prior deployment `6b16f6876c07a939dc3e` is the carry-aware rollback. All 14 public page probes and ten anonymous API probes showed the new deployment ID and expected HTTP status. The ten protected APIs returned HTTP 401 and `Cache-Control: no-store`.
+
+The same active household session that showed the error before activation rendered the saved Personal entry afterward. All three allowed months loaded, the oldest month stopped further back navigation, and the Personal Add form opened with No card selected. Dashboard, Household Expenses, expense Details with Receipts and Comments, Single and Multiple Expense forms, Settlements, Cards, Household, Monthly Report, Notifications and Profile passed read-only browser checks. No browser errors were captured in the new production session. Automated fixtures exercised writes. The read-only ledger digest matched immediately before and after activation, with zero expired expense rows and three carry rows. This code-only release required no production data or schema operations.
+
+## Completed local hotfix — Personal page load failure, 2026-12-08
+
+The owner requests diagnosis and a fix for the production Personal page error. The deployed reader returned `INVALID_INSTANT` on one of 15 account-month reads across the five active members. The household expense lookup succeeded for the affected month. The saved Personal expense had a valid Appwrite creation timestamp with an explicit timezone offset, which the reader passed directly to the canonical UTC domain validator.
+
+The repair reuses the existing Appwrite datetime normalization. Both signed-in Personal GET fixtures went from HTTP 400 to 200. They check canonical timestamps, exact private and household amounts, and `no-store`. All 15 account-month reads succeeded against production data with the repaired code. Chromium, Firefox, and WebKit rendered the signed-in page through the real route and a local HTTPS Appwrite fixture. All 991 Vitest cases, TypeScript, ESLint, the Appwrite production build, and whitespace checks passed. The production rollout is recorded above.
+
+## Completed — Combined Appwrite production deployment, 2026-12-08
 
 The owner authorizes production deployment of the checked combined release. Follow the [combined release checklist](EXPENSE_CONTROLS_AND_BACKGROUND_CHECKS_2026-12-06.md#combined-release-checklist). Freeze and run hosted CI on the reviewed source with Deploy on push off. Stage one inactive Site and one inactive maintenance Function. Apply the reviewed additive Schema V12 only after both builds are ready. Promote the Site first, verify production routes and the signed-in balance view, and reconcile the complete Household ledger before activating the worker. Verify the scheduled cleanup and preserved balance digest with the existing read-only tools.
+
+Candidate `c069f7f8beb530e5506c8798863066dbafaaaed5` passed all three jobs on [push CI](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/47883443845) and [PR CI](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/47883476972). [PR #7](https://github.com/raiyan437/House-Finance-Tracker/pull/7) merged as `0bf896c682576a24e7b938480d94d49ab49741a0`; the exact tested and merged tree is `5a902d42bf7ebab1caa8e9b126631164a35a8df9`. Deploy on push is off, with `npm ci --include=dev` and `npm run build:appwrite` saved for the Site.
+
+Appwrite built Site `6b16f6876c07a939dc3e` and worker `6b16f69c4a016542c705` inactive. Appwrite completed Site edge distribution in all six regions. Both artifacts fit within the Free storage limit. The approved Schema V12 additions were applied. A fresh plan reports V12 with zero drift, errors, or pending changes, and business row counts and the balance digest matched before and after migration.
+
+Site `6b16f6876c07a939dc3e` was activated first. Public Personal, Expenses, and Settlements returned 200 from that deployment. Anonymous Personal and Bootstrap returned 401 with `Cache-Control: no-store`. The pre-activation ledger matched baseline digest `20d4a0086e73e2d94e1fd38b140c5f48fb2f06287625964cd2b48f3489509ed5` while the old worker was still active.
+
+Signed-in Personal and its Add expense form passed on the live Site. The signed-in account has a former membership and no active household, which Appwrite confirmed independently. The owner instructed us to continue after this limitation was disclosed. The exact deployed source, run locally with read-only Appwrite repositories, matched all five active members’ settlement projections across both Households against the complete ledger. The replay removed the obsolete recommendation involving the former member, preserved the visible expense window, and matched the baseline balance digest. A browser comparison from an active member session remains unverified. Continue with the idle-worker check, activation, and scheduled cleanup verification.
+
+Appwrite Console showed that the old worker had no in-flight executions. The stable pre-activation read still matched the baseline with 26 expired Household expenses. Activated worker `6b16f69c4a016542c705` against the expected old deployment and verified the 60-minute interval.
+
+The scheduled executions `6b16fc090663f5b86f45` and `6b170a1906a56a48565f` both returned HTTP 200. The first run compacted 25 Household expenses and preserved the exact balance digest. The second cleared the last Household expense. Read-only reconciliation verified zero expired Household or Personal rows, the `2026-10-01` cutoff marker, three carry rows, and the same balance digest. The deployed source still matched all five active settlement projections and the visible history window after compaction. All nine linked receipt metadata rows and their Storage files were verified absent, and the seven settlement rows were preserved. The production Personal route still serves the promoted Site. Appwrite Free storage showed 59% at closeout. Leave Deploy on push off for controlled builds. Compare full-day usage once that data is available.
+
+Post-merge CI on the same tree passed verification and Appwrite session recovery. The first local browser job passed 249 cases and failed Firefox’s desktop rail test at its exact scroll-position assertion, before the fixed-rail geometry assertions. [The failed job passed on rerun](https://github.com/raiyan437/House-Finance-Tracker/actions/runs/47888221141/attempts/2), and the post-merge workflow is green on the exact merge commit.
 
 ## Completed predeployment recheck — Combined Appwrite release, 2026-12-07
 

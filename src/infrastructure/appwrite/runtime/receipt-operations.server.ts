@@ -1,4 +1,5 @@
 import "server-only";
+import { mapStoredOutcome } from "../reads/command-outcome.server";
 
 import { Query, type TablesDB } from "node-appwrite";
 import { ApplicationError } from "@/application/errors/application-error";
@@ -9,7 +10,7 @@ import { assertReceiptAdmission } from "@/application/receipts/receipt-storage-p
 import type { ReceiptView } from "@/application/services/application-services";
 import type { ReceiptContent } from "@/application/repositories";
 import { MAX_RECEIPT_BYTES } from "@/domain/records/domain-records";
-import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
+import { expenseDateWindowAt, retainedInstantAt } from "@/domain/dates/business-calendar";
 import type { UserId } from "@/domain/shared/identifiers";
 import { isoInstant } from "@/domain/shared/instant";
 import {
@@ -151,6 +152,7 @@ export class ReceiptOperations {
     const raw = await tables.getRow(TABLE.receipts, receiptId);
     if (!raw) throw new ApplicationError("NOT_FOUND", "Receipt not found.");
     const metadata = mapReceiptMetadata(raw);
+    if (metadata.createdAt < retainedInstantAt(isoInstant(this.now()))) throw new ApplicationError("NOT_FOUND", "Receipt not found.");
     const expenseRaw = await tables.getRow(TABLE.expenses, String(metadata.expenseId));
     const expense = expenseRaw ? mapExpense(expenseRaw) : undefined;
     const actor = String(this.actorId);
@@ -168,8 +170,9 @@ export class ReceiptOperations {
   private async committedOutcome(commandType: "upload-receipt" | "remove-receipt", commandId: string, intentDigest: string): Promise<string | undefined> {
     const row = await this.tables().getRow(TABLE.outcomes, commandOutcomeRowId({ actorId: String(this.actorId), commandType, commandId }));
     if (!row) return undefined;
-    if (String(row.intentDigest) !== intentDigest) throw new ApplicationError("IDEMPOTENCY_KEY_REUSED", "This command ID was already used for different content.");
-    return String(row.resourceId);
+    const outcome = mapStoredOutcome(row, { actorId: this.actorId, commandType, commandId });
+    if (outcome.intentDigest !== intentDigest) throw new ApplicationError("IDEMPOTENCY_KEY_REUSED", "This command ID was already used for different content.");
+    return outcome.resourceId;
   }
 
   private async stageOutcome(tx: CommandTransaction, commandType: "upload-receipt" | "remove-receipt", commandId: string, intentDigest: string, resourceId: string, completedAt: string): Promise<void> {
@@ -306,7 +309,9 @@ export class ReceiptOperations {
           tx.recordStagedOperation();
         }
         const usage = await this.authoritativeUsage(tables, input.expenseId);
-        const admission = assertReceiptAdmission({ expenseAvailableCount: usage.expenseCount, uploaderAvailableBytes: usage.uploaderBytes, projectAvailableBytes: usage.projectBytes }, input.bytes.byteLength);
+        const pending = await tables.listRows(TABLE.guards, [Query.startsWith("logicalKey", "receipt-cleanup:")]);
+        const pendingBytes = pending.reduce((sum, marker) => sum + Number(marker.counter), 0);
+        const admission = assertReceiptAdmission({ expenseAvailableCount: usage.expenseCount, uploaderAvailableBytes: usage.uploaderBytes, projectAvailableBytes: usage.projectBytes + pendingBytes }, input.bytes.byteLength);
         const now = this.now();
         const expiresAt = new Date(new Date(now).getTime() + RECEIPT_RESERVATION_TTL_MS).toISOString();
         if (existingReservation) {
@@ -356,6 +361,9 @@ export class ReceiptOperations {
         const now = this.now();
         await this.tablesDB.createRow({ databaseId: "hft", tableId: TABLE.receipts, rowId: receiptId, data: { storageFileId: fileId, uploaderId: this.actorId, householdId: expense.householdId, expenseId: input.expenseId, mimeType: input.mimeType, sizeBytes: input.bytes.byteLength, contentState: "available", contentRemovedAt: null, contentRemovedByUserId: null, originalFilename: filename ?? null, checksum, createdAt: now }, transactionId: tx.id });
         tx.recordStagedOperation();
+        const project = await tables.getRow(TABLE.guards, guardRowId("receipt-project-bytes"));
+        if (!project) throw new ApplicationError("PERSISTENCE_FAILURE", "Missing receipt usage counter.");
+        await this.stageCounter(tx, tables, "receipt-project-bytes", Number(project.counter), now);
         await this.stageAudit(tx, "upload-receipt", input.commandId, String(expense.householdId), receiptId, "created", ["mimeType", "sizeBytes", "contentState"], now);
         const members = (await tables.listRows(TABLE.memberships, [Query.equal("householdId", String(expense.householdId)), Query.equal("status", "active")])).map(mapMembership);
         const name = await this.actorName(tables);
@@ -386,37 +394,50 @@ export class ReceiptOperations {
     return Object.freeze({ bytes, mimeType: metadata.mimeType, sizeBytes: bytes.byteLength });
   }
 
+  private matchesReceiptFile(receiptId: string, fileId: string): boolean {
+    if (!receiptId.startsWith("r_")) return false;
+    const suffix = receiptId.slice(2);
+    return fileId === "receipt_" + suffix || (fileId === "f_" + suffix && /^[a-f0-9]{34}$/.test(suffix));
+  }
+
+  private async finishRemoval(receiptId: string) {
+    const logicalKey = `receipt-cleanup:${receiptId}`;
+    const rowId = guardRowId(logicalKey);
+    const marker = await this.tables().getRow(TABLE.guards, rowId);
+    if (!marker) return;
+    if (marker.logicalKey !== logicalKey || typeof marker.ownerValue !== "string" ||
+        !this.matchesReceiptFile(receiptId, marker.ownerValue)) {
+      throw new ApplicationError("PERSISTENCE_FAILURE", "Invalid receipt cleanup marker.");
+    }
+    await this.storage.remove(marker.ownerValue);
+    await runCommandTransaction(this.tablesDB, async ({ tx }) => {
+      const current = await this.tables(tx).getRow(TABLE.guards, rowId);
+      if (!current) return;
+      if (current.logicalKey !== logicalKey || current.ownerValue !== marker.ownerValue) {
+        throw new ApplicationError("PERSISTENCE_FAILURE", "Receipt cleanup changed.");
+      }
+      await this.tablesDB.deleteRow({ databaseId: "hft", tableId: TABLE.guards, rowId, transactionId: tx.id });
+      tx.recordStagedOperation();
+    });
+  }
+
   async remove(input: ReceiptRemovalInput): Promise<{ readonly receiptId: string; readonly status: "user-deleted" }> {
     const intentDigest = canonicalIntentDigest({ receiptId: input.receiptId });
-    const authorized = await this.authorizeReceipt(this.tables(), input.receiptId, true);
     const replay = await this.committedOutcome("remove-receipt", input.commandId, intentDigest);
-    if (replay) return Object.freeze({ receiptId: replay, status: "user-deleted" });
-    const metadata = mapReceiptMetadata(authorized.raw);
-    if (metadata.contentStatus !== "available") throw new ApplicationError("NOT_FOUND", "Receipt not found.");
-    const logicalKey = commandLogicalKey(String(this.actorId), "remove-receipt", input.commandId);
-    const ownerDigest = digestOwnerValue(intentDigest);
-    await runCommandTransaction(this.tablesDB, async ({ tx }) => {
-      const tables = this.tables(tx);
-      await this.authorizeReceipt(tables, input.receiptId, true);
-      const commandGuard = await tables.getRow(TABLE.guards, guardRowId(logicalKey));
-      if (commandGuard && String(commandGuard.ownerValue) !== ownerDigest) {
-        throw new ApplicationError("IDEMPOTENCY_KEY_REUSED", "This command ID was already used for a different Receipt.");
-      }
-      if (!commandGuard) {
-        await this.tablesDB.createRow({
-          databaseId: "hft",
-          tableId: TABLE.guards,
-          rowId: guardRowId(logicalKey),
-          data: { logicalKey, ownerValue: ownerDigest, counter: 0, version: 0, createdAt: this.now() },
-          transactionId: tx.id,
-        });
-        tx.recordStagedOperation();
-      }
-    });
-    await this.storage.remove(String(authorized.raw.storageFileId));
+    if (replay) {
+      if (replay !== input.receiptId) throw new ApplicationError("PERSISTENCE_FAILURE", "Inconsistent receipt removal.");
+      await this.finishRemoval(replay);
+      return Object.freeze({ receiptId: replay, status: "user-deleted" });
+    }
     try {
       await runCommandTransaction(this.tablesDB, async ({ tx }) => {
         const tables = this.tables(tx);
+        // Earlier deployments reserved this command in a separate transaction.
+        const priorKey = commandLogicalKey(String(this.actorId), "remove-receipt", input.commandId);
+        const prior = await tables.getRow(TABLE.guards, guardRowId(priorKey));
+        if (prior && (prior.logicalKey !== priorKey || prior.ownerValue !== digestOwnerValue(intentDigest))) {
+          throw new ApplicationError("IDEMPOTENCY_KEY_REUSED", "This command ID was already used for a different Receipt.");
+        }
         const current = await this.authorizeReceipt(tables, input.receiptId, true);
         const currentMetadata = mapReceiptMetadata(current.raw);
         if (currentMetadata.contentStatus !== "available") throw new ApplicationError("NOT_FOUND", "Receipt not found.");
@@ -427,6 +448,16 @@ export class ReceiptOperations {
         await this.tablesDB.updateRow({ databaseId: "hft", tableId: TABLE.receipts, rowId: input.receiptId, data: { contentState: "user-deleted", contentRemovedAt: now, contentRemovedByUserId: this.actorId }, transactionId: tx.id });
         tx.recordStagedOperation();
         await this.stageUsageCounters(tx, tables, String(currentMetadata.expenseId), { expenseCount: usage.expenseCount - 1, uploaderBytes: usage.uploaderBytes - currentMetadata.sizeBytes, projectBytes: usage.projectBytes - currentMetadata.sizeBytes }, now, uploaderId);
+        const logicalKey = `receipt-cleanup:${input.receiptId}`;
+        const fileId = String(current.raw.storageFileId);
+        if (!this.matchesReceiptFile(input.receiptId, fileId)) {
+          throw new ApplicationError("PERSISTENCE_FAILURE", "Invalid receipt file identity.");
+        }
+        await this.tablesDB.createRow({
+          databaseId: "hft", tableId: TABLE.guards, rowId: guardRowId(logicalKey), transactionId: tx.id,
+          data: { logicalKey, ownerValue: fileId, counter: currentMetadata.sizeBytes, version: 1, createdAt: now },
+        });
+        tx.recordStagedOperation();
         await this.stageAudit(tx, "remove-receipt", input.commandId, String(currentMetadata.householdId), input.receiptId, "deleted", ["contentStatus", "contentRemovedAt", "contentRemovedByUserId"], now);
         const members = (await tables.listRows(TABLE.memberships, [Query.equal("householdId", String(currentMetadata.householdId)), Query.equal("status", "active")])).map(mapMembership);
         const name = await this.actorName(tables);
@@ -438,6 +469,7 @@ export class ReceiptOperations {
       const outcome = await this.committedOutcome("remove-receipt", input.commandId, intentDigest).catch(() => undefined);
       if (!outcome) throw error;
     }
+    await this.finishRemoval(input.receiptId);
     return Object.freeze({ receiptId: input.receiptId, status: "user-deleted" });
   }
 }

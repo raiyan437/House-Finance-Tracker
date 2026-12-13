@@ -159,20 +159,20 @@ export class IndexedDbExpenseRepository implements ExpenseRepository {
 
 export class IndexedDbExpenseCommentRepository implements ExpenseCommentRepository {
   constructor(private readonly source: DatabaseSource) {}
-  async listForExpense(id: ExpenseId) {
+  async listForExpense(id: ExpenseId, cutoff?: string) {
     const db = await database(this.source);
-    const range = IDBKeyRange.bound([id, "", ""], [id, "\uffff", "\uffff"]);
+    const range = IDBKeyRange.bound([id, cutoff ?? "", ""], [id, "\uffff", "\uffff"]);
     const raw = await db.getAllFromIndex("expenseComments", "expenseCreatedAtId", range);
     return raw.map((item) => fromExpenseCommentRecord(item, item.id));
   }
-  async countForExpenses(household: HouseholdId, ids: readonly ExpenseId[]) {
+  async countForExpenses(household: HouseholdId, ids: readonly ExpenseId[], cutoff?: string) {
     const counts = new Map<ExpenseId, number>(ids.map((id) => [id, 0]));
     if (ids.length === 0) return counts;
     const wanted = new Set(ids);
     const raw = await (await database(this.source)).getAllFromIndex("expenseComments", "householdId", household);
     for (const item of raw) {
       const comment = fromExpenseCommentRecord(item, item.id);
-      if (wanted.has(comment.expenseId)) counts.set(comment.expenseId, (counts.get(comment.expenseId) ?? 0) + 1);
+      if ((!cutoff || comment.createdAt >= cutoff) && wanted.has(comment.expenseId)) counts.set(comment.expenseId, (counts.get(comment.expenseId) ?? 0) + 1);
     }
     return counts;
   }
@@ -313,18 +313,20 @@ export class IndexedDbCommandOutcomeRepository implements CommandOutcomeReposito
 export class IndexedDbNotificationRepository implements NotificationRepository {
   constructor(private readonly source: DatabaseSource) {}
 
-  private async retained(input: Readonly<{ recipientUserId: UserId; cutoff: string; offset: number; limit: number }>): Promise<Notification[]> {
+  private async retained(input: Readonly<{ recipientUserId: UserId; cutoff: string; offset: number; limit: number; after?: NotificationId }>): Promise<Notification[]> {
     const db = await database(this.source);
     const raw = await db.getAllFromIndex(
       "notifications",
       "recipientCreatedAtId",
       IDBKeyRange.bound([input.recipientUserId, input.cutoff, ""], [input.recipientUserId, "\uffff", "\uffff"]),
     );
-    return raw
+    const ordered = raw
       .map((item) => fromNotificationRecord(item, item.id))
       .filter((item) => item.createdAt >= input.cutoff)
-      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.notificationId.localeCompare(left.notificationId))
-      .slice(input.offset, input.offset + input.limit);
+      .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.notificationId.localeCompare(left.notificationId));
+    const start = input.after ? ordered.findIndex(row => row.notificationId === input.after) + 1 : input.offset;
+    if (input.after && start === 0) throw new ApplicationError("CONFLICT", "Refresh the notification list.");
+    return ordered.slice(start, start + input.limit);
   }
 
   async listLatestForRecipient(input: Parameters<NotificationRepository["listLatestForRecipient"]>[0]) {
@@ -346,7 +348,7 @@ export class IndexedDbNotificationRepository implements NotificationRepository {
       .map((item) => fromNotificationRecord(item, item.id))
       .filter((item) => item.createdAt >= input.cutoff && !item.readAt)
       .sort((left, right) => right.createdAt.localeCompare(left.createdAt) || right.notificationId.localeCompare(left.notificationId))
-      .slice(input.offset ?? 0, (input.offset ?? 0) + (input.limit ?? 5_000));
+      .slice(input.offset ?? 0, (input.offset ?? 0) + (input.limit ?? Number.MAX_SAFE_INTEGER));
   }
 
   async getForRecipient(id: NotificationId, recipientUserId: UserId) {

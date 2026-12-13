@@ -72,7 +72,7 @@ export class AppwritePrivateImageStorage implements PrivateImageStoragePort {
       await this.storage.deleteFile({ bucketId: BUCKET_ID, fileId });
       return "deleted";
     } catch (error) {
-      if (isProviderNotFound(error)) return "missing";
+      if (isProviderNotFound(error) && (error as { type?: string }).type === "storage_file_not_found") return "missing";
       throw normalizedProviderFailure(error);
     }
   }

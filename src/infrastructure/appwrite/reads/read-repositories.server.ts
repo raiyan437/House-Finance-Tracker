@@ -20,11 +20,12 @@ import type { Notification } from "@/domain/notifications/notification-types";
 import type { CarriedExpenseBalance } from "@/domain/balances/balance-types";
 import { expenseDateWindowAt } from "@/domain/dates/business-calendar";
 import { toBalanceExpense } from "@/domain/records/domain-records";
-import { assertCommandOutcome, type CommandOutcome } from "@/application/idempotency/command-idempotency";
+import { mapStoredOutcome } from "./command-outcome.server";
+import type { CommandOutcome } from "@/application/idempotency/command-idempotency";
 import { commandOutcomeRowId, guardRowId } from "../ids";
 import type { CardRemovalAction } from "@/domain/cards/card-lifecycle";
 import type { UserId, CardId, ExpenseId, HouseholdId, JoinRequestId, ReceiptId, SettlementId, NotificationId } from "@/domain/shared/identifiers";
-import { compareUserIds, userId, commandId } from "@/domain/shared/identifiers";
+import { compareUserIds, userId } from "@/domain/shared/identifiers";
 import { isoInstant, type IsoInstant } from "@/domain/shared/instant";
 import {
   mapAuditEvent,
@@ -106,7 +107,7 @@ class AppwriteHouseholdRepository implements HouseholdRepository {
     return mapHousehold(row);
   }
   async findByCode(code: string) {
-    const rows = await this.tables.listRows(TABLE.households, [Query.equal("code", code), Query.limit(2)]);
+    const rows = await this.tables.listRowsBounded(TABLE.households, [Query.equal("code", code)], 2);
     const row = rows.find((candidate) => !candidate.deletedAt);
     return row ? mapHousehold(row) : undefined;
   }
@@ -117,12 +118,12 @@ class AppwriteHouseholdRepository implements HouseholdRepository {
 class AppwriteMembershipRepository implements MembershipRepository {
   constructor(private readonly tables: TablesReader) {}
   async get(householdIdValue: HouseholdId, userIdValue: UserId) {
-    const rows = await this.tables.listRows(TABLE.memberships, [Query.equal("householdId", householdIdValue), Query.equal("userId", userIdValue), Query.limit(2)]);
+    const rows = await this.tables.listRowsBounded(TABLE.memberships, [Query.equal("householdId", householdIdValue), Query.equal("userId", userIdValue)], 2);
     const row = rows[0];
     return row ? mapMembership(row) : undefined;
   }
   async findActiveByUser(userIdValue: UserId) {
-    const rows = await this.tables.listRows(TABLE.memberships, [Query.equal("userId", userIdValue), Query.equal("status", "active"), Query.limit(2)]);
+    const rows = await this.tables.listRowsBounded(TABLE.memberships, [Query.equal("userId", userIdValue), Query.equal("status", "active")], 2);
     const row = rows[0];
     return row ? mapMembership(row) : undefined;
   }
@@ -141,7 +142,7 @@ class AppwriteJoinRequestRepository implements JoinRequestRepository {
     return row ? mapJoinRequest(row) : undefined;
   }
   async findPendingByUser(userIdValue: UserId) {
-    const rows = await this.tables.listRows(TABLE.joinRequests, [Query.equal("userId", userIdValue), Query.equal("status", "pending"), Query.limit(2)]);
+    const rows = await this.tables.listRowsBounded(TABLE.joinRequests, [Query.equal("userId", userIdValue), Query.equal("status", "pending")], 2);
     const row = rows[0];
     return row ? mapJoinRequest(row) : undefined;
   }
@@ -237,14 +238,14 @@ class AppwriteExpenseRepository implements ExpenseRepository {
 
 class AppwriteExpenseCommentRepository implements ExpenseCommentRepository {
   constructor(private readonly tables: TablesReader) {}
-  async listForExpense(id: ExpenseId) {
-    const rows = await this.tables.listRows(TABLE.expenseComments, [Query.equal("expenseId", id), Query.orderAsc("createdAt"), Query.orderAsc("$id")]);
+  async listForExpense(id: ExpenseId, cutoff?: IsoInstant) {
+    const rows = await this.tables.listRows(TABLE.expenseComments, [Query.equal("expenseId", id), ...(cutoff ? [Query.greaterThanEqual("createdAt", cutoff)] : []), Query.orderAsc("createdAt"), Query.orderAsc("$id")]);
     return rows.map(mapExpenseComment);
   }
-  async countForExpenses(_household: HouseholdId, ids: readonly ExpenseId[]) {
+  async countForExpenses(_household: HouseholdId, ids: readonly ExpenseId[], cutoff?: IsoInstant) {
     const counts = new Map<ExpenseId, number>(ids.map((id) => [id, 0]));
     if (ids.length === 0) return counts;
-    const rows = await this.tables.listRows(TABLE.expenseComments, [Query.equal("expenseId", ids.map(String))]);
+    const rows = await this.tables.listRows(TABLE.expenseComments, [Query.equal("expenseId", ids.map(String)), ...(cutoff ? [Query.greaterThanEqual("createdAt", cutoff)] : [])]);
     for (const row of rows) {
       const comment = mapExpenseComment(row);
       if (counts.has(comment.expenseId)) counts.set(comment.expenseId, (counts.get(comment.expenseId) ?? 0) + 1);
@@ -267,7 +268,7 @@ class AppwriteSettlementRepository implements SettlementRepository {
   }
   async findPendingForPair(householdIdValue: HouseholdId, first: UserId, second: UserId) {
     const key = settlementPairKey(householdIdValue, first, second);
-    const rows = await this.tables.listRows(TABLE.settlements, [Query.equal("householdId", householdIdValue), Query.equal("pairKey", key), Query.equal("status", "pending"), Query.limit(2)]);
+    const rows = await this.tables.listRowsBounded(TABLE.settlements, [Query.equal("householdId", householdIdValue), Query.equal("pairKey", key), Query.equal("status", "pending")], 2);
     const row = rows[0];
     return row ? mapSettlement(row) : undefined;
   }
@@ -342,29 +343,20 @@ class AppwriteCommandOutcomeRepository implements CommandOutcomeRepository {
     });
     const row = await this.tables.getRow(TABLE.commandOutcomes, rowId);
     if (!row) return undefined;
-    const outcome = {
-      actorId: userId(String(row.actorId)),
-      commandType: row.commandType as Parameters<CommandOutcomeRepository["get"]>[0]["commandType"],
-      commandId: commandId(String(row.commandId)),
-      intentDigest: String(row.intentDigest),
-      resourceId: String(row.resourceId),
-      completedAt: isoInstant(String(row.completedAt)),
-    } satisfies CommandOutcome;
-    assertCommandOutcome(outcome);
-    return Object.freeze(outcome);
+    return mapStoredOutcome(row, descriptor);
   }
 }
 
 class AppwriteNotificationRepository implements NotificationRepository {
   constructor(private readonly tables: TablesReader, private readonly actorId: UserId) {}
 
-  private async rows(cutoff: string, offset: number, limit: number): Promise<readonly Notification[]> {
+  private async rows(cutoff: string, offset: number, limit: number, after?: NotificationId): Promise<readonly Notification[]> {
     const rows = await this.tables.listRowsBounded(TABLE.notifications, [
       Query.equal("recipientUserId", String(this.actorId)),
       Query.greaterThanEqual("createdAt", cutoff),
       Query.orderDesc("createdAt"),
       Query.orderDesc("$id"),
-      Query.offset(offset),
+      after ? Query.cursorAfter(after) : Query.offset(offset),
     ], limit);
     return rows.map(mapNotification);
   }
@@ -376,17 +368,22 @@ class AppwriteNotificationRepository implements NotificationRepository {
 
   async listPageForRecipient(input: Parameters<NotificationRepository["listPageForRecipient"]>[0]) {
     if (input.recipientUserId !== this.actorId) return [];
-    return this.rows(input.cutoff, input.offset, input.limit);
+    return this.rows(input.cutoff, input.offset, input.limit, input.after);
   }
 
   async listUnreadForRecipient(input: Parameters<NotificationRepository["listUnreadForRecipient"]>[0]) {
     if (input.recipientUserId !== this.actorId) return [];
-    const rows = await this.tables.listRowsBounded(TABLE.notifications, [
+    const queries = [
       Query.equal("recipientUserId", String(this.actorId)),
       Query.isNull("readAt"),
       Query.greaterThanEqual("createdAt", input.cutoff),
-      Query.offset(input.offset ?? 0),
-    ], input.limit ?? 5_000);
+      Query.orderDesc("createdAt"),
+      Query.orderDesc("$id"),
+      ...(input.offset ? [Query.offset(input.offset)] : []),
+    ];
+    const rows = input.limit === undefined
+      ? await this.tables.listRows(TABLE.notifications, queries)
+      : await this.tables.listRowsBounded(TABLE.notifications, queries, input.limit);
     return rows.map(mapNotification);
   }
 

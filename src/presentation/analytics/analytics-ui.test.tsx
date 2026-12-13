@@ -176,6 +176,7 @@ describe("Month selector", () => {
 describe("Monthly Report presentation", () => {
   it("separates former member Paid/Share and current outstanding from month activity", () => {
     const report: MonthlyReportPageView = {
+      spendingUnavailable: false,
       selectedMonth: month, monthOptions: [month], totalSpending: poisha(42_580), expenseCount: 1,
       comparison: { kind: "no-previous-spending", previousTotal: poisha(0), selectedTotal: poisha(42_580), delta: poisha(42_580) },
       dailySpending: daily, paymentMix,

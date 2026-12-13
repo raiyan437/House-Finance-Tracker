@@ -40,6 +40,14 @@ function fromParts(year: number, month: number): CalendarMonth {
   return calendarMonth(`${year.toString().padStart(4, "0")}-${month.toString().padStart(2, "0")}`);
 }
 
+export function calendarMonthInZone(timeZone: string) {
+  const formatter = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "2-digit" });
+  return (instant: IsoInstant): CalendarMonth => {
+    const values = formatter.formatToParts(new Date(instant));
+    return fromParts(Number(values.find(part => part.type === "year")?.value), Number(values.find(part => part.type === "month")?.value));
+  };
+}
+
 export function currentLocalCalendarMonth(now = new Date()): CalendarMonth {
   return fromParts(now.getFullYear(), now.getMonth() + 1);
 }

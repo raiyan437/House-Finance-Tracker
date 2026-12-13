@@ -73,10 +73,11 @@ export class IndexedDbPersonalLedger implements PersonalLedgerRepository {
 
   async expireExpenses(ownerId: UserId, cutoff: ExpenseDate) {
     const db = await this.source;
-    const tx = db.transaction(["developmentSession", "personalExpenses", "appMeta"], "readwrite");
+    const tx = db.transaction(["developmentSession", "personalExpenses", "personalSalaries", "appMeta"], "readwrite");
     const expire = async () => {
       assertOwner(ownerId, (await tx.objectStore("developmentSession").get("current"))?.currentUserId);
       const meta = tx.objectStore("appMeta");
+      await tx.objectStore("personalSalaries").delete(IDBKeyRange.bound([ownerId], [ownerId, cutoff.slice(0, 7)], false, true));
       const key = retentionKey(ownerId);
       const checkpoint = await meta.get(key);
       if (checkpoint && checkpoint.value >= cutoff) return;

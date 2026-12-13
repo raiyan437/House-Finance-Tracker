@@ -1,7 +1,7 @@
 import type { MembershipSnapshot } from "@/domain/membership/membership-types";
 import { notificationId, type HouseholdId, type UserId } from "@/domain/shared/identifiers";
 import type { IsoInstant } from "@/domain/shared/instant";
-import { assertNotification, type Notification, type NotificationEntityType, type NotificationType } from "@/domain/notifications/notification-types";
+import { NOTIFICATION_TITLE_MAX_LENGTH, NOTIFICATION_BODY_MAX_LENGTH, assertNotification, type Notification, type NotificationEntityType, type NotificationType } from "@/domain/notifications/notification-types";
 
 function hash(value: string): string {
   let a = 0x811c9dc5;
@@ -31,6 +31,18 @@ export interface NotificationDraftInput {
   readonly accountScoped?: boolean;
 }
 
+function boundedCopy(value: string, limit: number): string {
+  const text = value.trim();
+  if (text.length <= limit) return text;
+  const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(text);
+  let end = 0;
+  for (const { index, segment } of segments) {
+    if (index + segment.length >= limit) break;
+    end = index + segment.length;
+  }
+  return text.slice(0, end).trimEnd() + "…";
+}
+
 export function notificationDraft(input: NotificationDraftInput): Notification {
   const value: Notification = {
     notificationId: deterministicNotificationId(input.eventKey, input.recipientUserId, input.type),
@@ -38,8 +50,8 @@ export function notificationDraft(input: NotificationDraftInput): Notification {
     ...(input.accountScoped ? {} : input.householdId ? { householdId: input.householdId } : {}),
     scope: input.accountScoped ? "account" : "household",
     type: input.type,
-    title: input.title.trim(),
-    body: input.body.trim(),
+    title: boundedCopy(input.title, NOTIFICATION_TITLE_MAX_LENGTH),
+    body: boundedCopy(input.body, NOTIFICATION_BODY_MAX_LENGTH),
     ...(input.entityType ? { entityType: input.entityType } : {}),
     ...(input.entityId ? { entityId: input.entityId } : {}),
     createdAt: input.createdAt,

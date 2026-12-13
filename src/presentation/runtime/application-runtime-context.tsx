@@ -37,6 +37,7 @@ import type {
   CommandId,
   HouseholdId,
   JoinRequestId,
+  NotificationId,
   ReceiptId,
   SettlementId,
   UserId,
@@ -142,8 +143,8 @@ export interface ProfileApplicationActions {
 
 export interface NotificationApplicationActions {
   readonly latest: () => Promise<NotificationLatestView>;
-  readonly page: (offset?: number) => Promise<NotificationPageView>;
-  readonly markRead: (notificationId: import("@/domain/shared/identifiers").NotificationId) => Promise<void>;
+  readonly page: (offset?: number, after?: NotificationId) => Promise<NotificationPageView>;
+  readonly markRead: (notificationId: NotificationId) => Promise<void>;
   readonly markAllRead: () => Promise<NotificationMarkAllReadView>;
 }
 

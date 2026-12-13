@@ -38,6 +38,7 @@ export function expenseFingerprint(
     ...(expense.payment.method === "card"
       ? { cardAssociationIdentity }
       : {}),
+    createdAt: expense.createdAt,
     deleted: Boolean(expense.deletedAt),
   };
 }

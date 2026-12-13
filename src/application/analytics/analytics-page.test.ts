@@ -5,7 +5,7 @@ import type { Expense, UserProfile } from "@/domain/records/domain-records";
 import { expenseId, householdId, settlementId, userId } from "@/domain/shared/identifiers";
 import { isoInstant } from "@/domain/shared/instant";
 import type { SettlementRecord } from "@/domain/settlements/settlement-types";
-import { calendarMonth } from "./calendar-month";
+import { calendarMonth, calendarMonthInZone } from "./calendar-month";
 import { buildDashboardPageView, buildMonthlyReportPageView, type AnalyticsSourceSnapshot } from "./analytics-page";
 
 const house = householdId("house");
@@ -125,6 +125,29 @@ describe("Dashboard analytics projection", () => {
 });
 
 describe("Monthly Report analytics projection", () => {
+  it("drops a stale Dashboard month and hides older settlement activity in report links", () => {
+    const current = calendarMonth("2026-12");
+    const earliest = calendarMonth("2026-10");
+    const expired = calendarMonth("2026-08");
+    const dashboard = buildDashboardPageView(source(), expired, current, earliest);
+    expect(dashboard.selectedMonth).toBe(current);
+    expect(dashboard.monthOptions).not.toContain(expired);
+    const report = buildMonthlyReportPageView(source(), expired, () => expired, current, earliest);
+    expect(report.settlementActivity.claimsCreated.count).toBe(0);
+    expect(report.monthOptions).not.toContain(expired);
+    expect(report.expenseCount).toBe(0);
+  });
+
+  it("uses viewer midnight and distinguishes missing history from zero", () => {
+    const instant = isoInstant("2026-11-30T20:00:00.000Z");
+    const viewer = calendarMonthInZone("Asia/Dhaka");
+    expect(viewer(instant)).toBe("2026-12");
+    expect(calendarMonthInZone("UTC")(instant)).toBe("2026-11");
+    const report = (month: string) => buildMonthlyReportPageView(source(), calendarMonth(month), viewer, calendarMonth("2026-12"), calendarMonth("2026-10"));
+    expect(report("2026-09").spendingUnavailable).toBe(true);
+    expect(report("2026-10").comparison.kind).toBe("unavailable");
+    expect(report("2026-11").comparison.kind).toBe("no-spending-either-month");
+  });
   it("includes former members who paid or participated and separates current position", () => {
     const view = buildMonthlyReportPageView(source(), calendarMonth("2026-08"), () => calendarMonth("2026-08"), calendarMonth("2026-08"));
     expect(view.members.map((member) => ({ name: member.displayName, former: member.isFormerMember, paid: member.paid, share: member.share }))).toEqual([

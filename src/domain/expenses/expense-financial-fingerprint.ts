@@ -24,6 +24,7 @@ import type {
 import { manualExpenseSourcesEqual, type ManualExpenseSource } from "./manual-expense";
 
 export interface ExpenseFinancialFingerprint {
+  readonly createdAt?: import("../shared/instant").IsoInstant;
   readonly householdId: HouseholdId;
   readonly amount: PositivePoisha;
   readonly payerId: UserId;
@@ -44,7 +45,8 @@ export function expenseInvolvesFormerMember(
   canonicalAllocations(fingerprint);
   const formerIds = new Set(
     canonicalMemberships(fingerprint.householdId, memberships)
-      .filter((membership) => membership.status === "former")
+      .filter((membership) => membership.status === "former" ||
+        (membership.rejoinedAt && (!fingerprint.createdAt || fingerprint.createdAt < membership.rejoinedAt)))
       .map((membership) => membership.userId),
   );
   return [

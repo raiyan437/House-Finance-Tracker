@@ -10,6 +10,14 @@ const participant = z.object({ participantId: commandIdentifierInput, share }).s
 const percentageEntry = z.object({ participantId: commandIdentifierInput, basisPoints: z.number().int().min(0).max(10_000) }).strict();
 const expenseDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const splitMethod = z.enum(["equal", "amount", "percentage"]);
+const manualSource = z.object({
+  sharedParticipantIds: z.array(commandIdentifierInput),
+  items: z.array(z.object({
+    name: z.string().trim().min(1),
+    amount: poisha,
+    assigneeId: commandIdentifierInput.nullable(),
+  }).strict()).min(1),
+}).strict().optional();
 const noReceiptPayload = z.array(z.never()).max(0).optional();
 
 export const expenseCreateInput = z.object({
@@ -23,6 +31,7 @@ export const expenseCreateInput = z.object({
   splitMethod,
   percentageEntries: z.array(percentageEntry).optional(),
   allocations: z.array(participant).min(1),
+  manualSource,
   payment: z.discriminatedUnion("method", [
     z.object({ method: z.literal("cash") }).strict(),
     z.object({ method: z.literal("card"), cardId: commandIdentifierInput }).strict(),
@@ -42,6 +51,7 @@ export const expenseEditInput = z.object({
   splitMethod,
   percentageEntries: z.array(percentageEntry).optional(),
   allocations: z.array(participant).min(1),
+  manualSource,
   payment: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("preserve") }).strict(),
     z.object({ kind: z.literal("cash"), confirmedPrivateReferenceDetachment: z.boolean() }).strict(),

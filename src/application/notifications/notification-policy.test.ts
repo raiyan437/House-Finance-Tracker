@@ -23,6 +23,14 @@ describe("notification policy", () => {
     expect(accountRow).not.toHaveProperty("householdId");
   });
 
+  it("shortens generated text at grapheme boundaries without altering the original field", () => {
+    const name = "👩🏽‍💻".repeat(200);
+    const draft = notificationDraft({ eventKey: "long", recipientUserId: OTHER, type: "expense-created",
+      title: name, body: name, createdAt: isoInstant("2026-09-12T04:00:00.000Z"), householdId: HOUSEHOLD });
+    expect(draft.title).toBe("👩🏽‍💻".repeat(17) + "…");
+    expect(draft.body).toBe("👩🏽‍💻".repeat(34) + "…");
+  });
+
   it("deduplicates active recipients and suppresses the actor", () => {
     const memberships = [
       { householdId: HOUSEHOLD, userId: ACTOR, status: "active" as const, role: "leader" as const },
