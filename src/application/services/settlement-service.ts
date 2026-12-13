@@ -1,3 +1,4 @@
+import { retainedInstantAt } from "@/domain/dates/business-calendar";
 import { ApplicationError } from "../errors/application-error";
 import { assertIdempotentIntent, canonicalIntentDigest, type IdempotencyDescriptor } from "../idempotency/command-idempotency";
 import { generateSettlementRecommendations } from "@/domain/balances/settlement-recommendations";
@@ -23,12 +24,13 @@ export class SettlementApplicationService {
       context.memberships.map((membership) => membership.userId),
     );
     const recommendations = generateSettlementRecommendations(context.sheet);
+    const cutoff = retainedInstantAt(this.deps.values.now());
     return buildSettlementPageView({
       householdId: household,
       actorId: actor,
       sheet: context.sheet,
       recommendations,
-      settlements: context.settlements,
+      settlements: context.settlements.filter(row => row.status === "pending" || (row.resolvedAt && row.resolvedAt >= cutoff)),
       memberships: context.memberships,
       profiles,
     });
@@ -66,7 +68,9 @@ export class SettlementApplicationService {
   async listHouseholdSettlements(household: HouseholdId) {
     const actor = await this.deps.session.getCurrentUserId();
     await requireActiveMembership(this.deps.repositories, household, actor);
-    return this.deps.repositories.settlements.listByHousehold(household);
+    const cutoff = retainedInstantAt(this.deps.values.now());
+    return (await this.deps.repositories.settlements.listByHousehold(household))
+      .filter(row => row.status === "pending" || (row.resolvedAt && row.resolvedAt >= cutoff));
   }
 
   async countCurrentUserSettlementActions(): Promise<number> {

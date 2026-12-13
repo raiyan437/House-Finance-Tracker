@@ -1,4 +1,5 @@
 import "server-only";
+import { mapStoredOutcome } from "../reads/command-outcome.server";
 import { Query, type TablesDB } from "node-appwrite";
 import { ApplicationError } from "@/application/errors/application-error";
 import { calculateHouseholdBalances } from "@/domain/balances/calculate-household-balances";
@@ -54,6 +55,7 @@ export function expenseFingerprint(expense: Expense, cardAssociationIdentity?: s
     expenseDate: expense.expenseDate,
     payment: expense.payment,
     ...(expense.payment.method === "card" ? { cardAssociationIdentity } : {}),
+    createdAt: expense.createdAt,
     deleted: Boolean(expense.deletedAt),
   };
 }
@@ -175,13 +177,19 @@ async activeMemberships(tables: TablesReader, householdId: string): Promise<read
   }
 
 async activeMembershipForUser(tables: TablesReader, userId: string): Promise<MembershipSnapshot | undefined> {
-    const [row] = await tables.listRowsBounded(TABLE.memberships, [Query.equal("userId", userId), Query.equal("status", "active")], 1);
+    const [row, duplicate] = await tables.listRowsBounded(TABLE.memberships, [Query.equal("userId", userId), Query.equal("status", "active")], 2);
+    if (duplicate || (row && (row.userId !== userId || row.status !== "active"))) {
+      throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Inconsistent active membership.");
+    }
     return row ? mapMembership(row) : undefined;
   }
 
 async householdMemberships(tables: TablesReader, householdId: string): Promise<readonly MembershipSnapshot[]> {
-    return (await tables.listRows(TABLE.memberships, [])).map(mapMembership)
-      .filter((membership) => String(membership.householdId) === householdId);
+    const rows = await tables.listRows(TABLE.memberships, [Query.equal("householdId", householdId)]);
+    if (rows.some(row => row.householdId !== householdId)) {
+      throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Unexpected membership scope.");
+    }
+    return rows.map(mapMembership);
   }
 
 assertExpenseParticipants(
@@ -262,9 +270,15 @@ requireBackdatedConfirmation(
     }
   }
 
-async requireScopeWithRole(tables: TablesReader, actorId: string, role: "leader" | undefined): Promise<HouseholdScope> {
+async requireScopeWithRole(tables: TablesReader, actorId: string, role: "leader" | undefined, expected?: { householdId: string; auditEvent: AuditEvent }): Promise<HouseholdScope> {
     const actorMembership = await this.activeMembershipForUser(tables, actorId);
     if (!actorMembership) throw new ApplicationError("HOUSEHOLD_STATE_CHANGED", "You are no longer an active household member.");
+    const requested = currentCommandEnvelope()?.intentSeed.expectedHouseholdId;
+    if (expected && (expected.householdId !== actorMembership.householdId ||
+        expected.auditEvent.householdId !== expected.householdId || expected.auditEvent.actorId !== actorId ||
+        (requested !== undefined && requested !== expected.householdId))) {
+      throw new ApplicationError("HOUSEHOLD_STATE_CHANGED", "Your active household changed. Refresh and try again.");
+    }
     if (role === "leader" && actorMembership.role !== "leader") throw new ApplicationError("NOT_FOUND", "Household not found.");
     const household = await this.getAliveHousehold(tables, String(actorMembership.householdId));
     const memberships = await this.activeMemberships(tables, String(household.householdId));
@@ -273,16 +287,17 @@ async requireScopeWithRole(tables: TablesReader, actorId: string, role: "leader"
 
 async financialContext(tables: TablesReader, householdId: string) {
     const householdScope = [Query.equal("householdId", householdId)];
-    const [membershipRows, expenseRows, settlementRows, carriedRows] = await Promise.all([
-      tables.listRows(TABLE.memberships, householdScope),
+    const [memberships, expenseRows, settlementRows, carriedRows] = await Promise.all([
+      this.householdMemberships(tables, householdId),
       tables.listRows(TABLE.expenses, householdScope),
       tables.listRows(TABLE.settlements, householdScope),
       tables.listRows(TABLE.carriedExpenseBalances, householdScope),
     ]);
-    const memberships = membershipRows.map(mapMembership)
-      .filter((membership) => String(membership.householdId) === householdId);
-    const expenses = expenseRows.map(mapExpense).filter((e) => e.householdId === householdId);
-    const settlements = settlementRows.map(mapSettlement).filter((s) => s.householdId === householdId);
+    if ([expenseRows, settlementRows, carriedRows].some(rows => rows.some(row => row.householdId !== householdId))) {
+      throw new ApplicationError("MALFORMED_PERSISTED_DATA", "Unexpected household ledger scope.");
+    }
+    const expenses = expenseRows.map(mapExpense);
+    const settlements = settlementRows.map(mapSettlement);
     const carried = parseCarriedBalances(carriedRows);
     return {
       memberships,
@@ -359,10 +374,11 @@ async stagedMembershipUpdate(tablesDB: TablesDB, tx: CommandTransaction, members
     });
     const row = await tables.getRow(TABLE.commandOutcomes, rowId);
     if (!row) return undefined;
-    if (String(row.intentDigest) !== descriptor.intentDigest) {
+    const outcome = mapStoredOutcome(row, descriptor);
+    if (outcome.intentDigest !== descriptor.intentDigest) {
       throw new ApplicationError("IDEMPOTENCY_KEY_REUSED", "This command ID was already used for different content.");
     }
-    return String(row.resourceId);
+    return outcome.resourceId;
   }
 
 /**

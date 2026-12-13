@@ -26,6 +26,15 @@ export function businessDateAt(instant: IsoInstant): ExpenseDate {
   return expenseDate(`${year}-${month}-${day}`);
 }
 
+/** Midnight in Dhaka on the first retained business date. */
+export function retainedInstantAt(now: IsoInstant): IsoInstant {
+  return dhakaMidnight(expenseDateWindowAt(now).earliestAllowedDate);
+}
+
+export function dhakaMidnight(date: ExpenseDate): IsoInstant {
+  return isoInstant(new Date(expenseDate(date) + "T00:00:00+06:00").toISOString());
+}
+
 export interface ExpenseDateWindow {
   readonly earliestAllowedDate: ExpenseDate;
   readonly latestAllowedDate: ExpenseDate;

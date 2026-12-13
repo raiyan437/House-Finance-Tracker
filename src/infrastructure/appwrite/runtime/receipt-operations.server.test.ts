@@ -102,7 +102,7 @@ describe("trusted Receipt storage sagas", () => {
     expect(storage.createCount).toBe(1);
     expect(await reader.listRows("receipt_metadata")).toHaveLength(1);
     expect(await reader.listRows("command_outcomes")).toHaveLength(1);
-    expect(operations.lastStagedOperations).toMatchObject({ reserve: 6, finalize: 7 });
+    expect(operations.lastStagedOperations).toMatchObject({ reserve: 6, finalize: 8 });
     const addedNotifications = await reader.listRows("notifications");
     expect(addedNotifications).toHaveLength(2);
     expect(addedNotifications.map((row) => row.recipientUserId)).toEqual(expect.arrayContaining([String(MEMBER), String(LEADER)]));
@@ -159,6 +159,16 @@ describe("trusted Receipt storage sagas", () => {
     expect(storage.files).toHaveLength(1);
   });
 
+  it("stops serving expired files on a redated expense even before the hourly run", async () => {
+    await service().upload({ expenseId: EXPENSE, commandId: "boundary", mimeType: "image/png", bytes: png });
+    const metadata = reader.table("receipt_metadata")[0];
+    metadata.createdAt = "2026-05-31T18:00:00.000Z";
+    expect((await service().read(metadata.$id)).bytes.length).toBe(png.length);
+    metadata.createdAt = "2026-05-31T17:59:59.999Z";
+    await expect(service().read(metadata.$id)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(storage.files.size).toBe(1);
+  });
+
   it("returns binary content only while Receipt metadata remains available", async () => {
     const userDeleted = await service().upload({ expenseId: EXPENSE, commandId: "upload-user-deleted", mimeType: "image/png", bytes: png });
     await service().remove({ receiptId: String(userDeleted.receiptId), commandId: "remove-user-deleted" });
@@ -177,6 +187,21 @@ describe("trusted Receipt storage sagas", () => {
     await expect(service(FOREIGN).remove({ receiptId: String(uploaded.receiptId), commandId: "foreign-remove" })).rejects.toMatchObject({ code: "NOT_FOUND" });
   });
 
+  it("retains cleanup work across a failed Storage delete and resumes on replay", async () => {
+    const uploaded = await service().upload({ expenseId: EXPENSE, commandId: "upload-pending", mimeType: "image/png", bytes: png });
+    const input = { receiptId: String(uploaded.receiptId), commandId: "remove-pending" };
+    const remove = storage.remove.bind(storage);
+    storage.remove = async () => { throw new Error("Storage unavailable"); };
+    await expect(service().remove(input)).rejects.toThrow("Storage unavailable");
+    expect(await reader.getRow("receipt_metadata", input.receiptId)).toMatchObject({ contentState: "user-deleted" });
+    const key = guardRowId(`receipt-cleanup:${input.receiptId}`);
+    expect(await reader.getRow("coordination_guards", key)).toBeDefined();
+    storage.remove = remove;
+    await service().remove(input);
+    expect(storage.files.size).toBe(0);
+    expect(await reader.getRow("coordination_guards", key)).toBeUndefined();
+  });
+
   it("removes content once, retains terminal metadata, and replays success", async () => {
     const uploaded = await service().upload({ expenseId: EXPENSE, commandId: "upload-remove", mimeType: "image/png", bytes: png });
     const input = { receiptId: String(uploaded.receiptId), commandId: "remove-1" };
@@ -186,7 +211,7 @@ describe("trusted Receipt storage sagas", () => {
     const metadata = await reader.getRow("receipt_metadata", String(uploaded.receiptId));
     expect(metadata).toMatchObject({ contentState: "user-deleted", contentRemovedByUserId: String(CREATOR) });
     expect(storage.files).toHaveLength(0);
-    expect(operations.lastStagedOperations.remove).toBe(9);
+    expect(operations.lastStagedOperations.remove).toBe(10);
     expect((await reader.listRows("notifications")).filter((row) => row.type === "receipt-removed")).toHaveLength(2);
     await expect(service().read(String(uploaded.receiptId))).rejects.toMatchObject({ code: "NOT_FOUND" });
   });

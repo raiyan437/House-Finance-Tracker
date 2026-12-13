@@ -108,7 +108,7 @@ export function ExpenseSummarySection({
               }
             >
               {financialLocked
-                ? "Financial history preserved"
+                ? "History kept until expiry"
                 : draft.manual
                   ? manual ? "Items fully allocated" : "Complete the item split"
                   : allocationStatus}

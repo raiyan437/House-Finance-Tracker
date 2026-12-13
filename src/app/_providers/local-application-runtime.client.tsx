@@ -288,7 +288,7 @@ export function LocalApplicationRuntime({
         });
         notificationActions = Object.freeze<NotificationApplicationActions>({
           latest: () => runtime.application.notifications.latest(),
-          page: (offset) => runtime.application.notifications.page(offset),
+          page: (offset, after) => runtime.application.notifications.page(offset, after),
           markRead: (notificationId) => runtime.application.notifications.markRead(notificationId),
           markAllRead: () => runtime.application.notifications.markAllRead(),
         });

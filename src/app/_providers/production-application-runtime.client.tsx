@@ -187,6 +187,7 @@ function buildReadyState(
     return Object.freeze({ bytes: new Uint8Array(await response.arrayBuffer()), mimeType });
   };
 
+  const expectedHouseholdId = "household" in household ? household.household.householdId : undefined;
   const householdActions: HouseholdApplicationActions = Object.freeze({
     generateCode: () => requestJson<string>("/api/app/household-code-candidate"),
     findHousehold: async (code: string) =>
@@ -200,11 +201,11 @@ function buildReadyState(
     cancelJoinRequest: (joinRequestId: JoinRequestId) => postGeneratedCommand("/api/app/household-cancel-request", { joinRequestId }),
     acceptJoinRequest: (joinRequestId: JoinRequestId) => postGeneratedCommand("/api/app/household-accept-request", { joinRequestId }),
     rejectJoinRequest: (joinRequestId: JoinRequestId) => postGeneratedCommand("/api/app/household-reject-request", { joinRequestId }),
-    leaveHousehold: () => postGeneratedCommand("/api/app/household-leave", {}),
-    renameHousehold: (name: string) => postGeneratedCommand("/api/app/household-rename", { name }),
-    removeMember: (memberId: UserId) => postGeneratedCommand("/api/app/household-remove-member", { memberId }),
-    transferLeadership: (memberId: UserId) => postGeneratedCommand("/api/app/household-transfer-leadership", { memberId }),
-    deleteHousehold: () => postGeneratedCommand("/api/app/household-delete", {}),
+    leaveHousehold: () => postGeneratedCommand("/api/app/household-leave", { expectedHouseholdId }),
+    renameHousehold: (name: string) => postGeneratedCommand("/api/app/household-rename", { expectedHouseholdId, name }),
+    removeMember: (memberId: UserId) => postGeneratedCommand("/api/app/household-remove-member", { expectedHouseholdId, memberId }),
+    transferLeadership: (memberId: UserId) => postGeneratedCommand("/api/app/household-transfer-leadership", { expectedHouseholdId, memberId }),
+    deleteHousehold: () => postGeneratedCommand("/api/app/household-delete", { expectedHouseholdId }),
     refresh,
   });
 
@@ -335,9 +336,9 @@ function buildReadyState(
 
   const analyticsActions: AnalyticsApplicationActions = Object.freeze({
     getDashboard: (householdIdValue: HouseholdId, month: CalendarMonth) =>
-      requestJson<DashboardPageView>(`/api/app/dashboard?householdId=${encodeURIComponent(householdIdValue)}&month=${month}`),
+      requestJson<DashboardPageView>(`/api/app/dashboard?householdId=${encodeURIComponent(householdIdValue)}&month=${month}&timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
     getMonthlyReport: (householdIdValue: HouseholdId, month: CalendarMonth) =>
-      requestJson<MonthlyReportPageView>(`/api/app/monthly-report?householdId=${encodeURIComponent(householdIdValue)}&month=${month}`),
+      requestJson<MonthlyReportPageView>(`/api/app/monthly-report?householdId=${encodeURIComponent(householdIdValue)}&month=${month}&timeZone=${encodeURIComponent(Intl.DateTimeFormat().resolvedOptions().timeZone)}`),
   });
 
   const profileActions: ProfileApplicationActions = Object.freeze({
@@ -370,7 +371,7 @@ function buildReadyState(
 
   const notificationActions: NotificationApplicationActions = Object.freeze({
     latest: () => requestJson<NotificationLatestView>("/api/app/notifications/latest"),
-    page: (offset = 0) => requestJson<NotificationPageView>(`/api/app/notifications?offset=${encodeURIComponent(String(offset))}`),
+    page: (offset = 0, after?: NotificationId) => requestJson<NotificationPageView>(`/api/app/notifications?offset=${offset}${after ? `&after=${encodeURIComponent(after)}` : ""}`),
     markRead: (notificationId: NotificationId) => requestJson("/api/app/mark-notification-read", {
       method: "POST",
       headers: { "content-type": "application/json" },

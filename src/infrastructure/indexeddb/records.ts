@@ -41,6 +41,7 @@ export interface MembershipRecordV1 {
   status: "active" | "former";
   role: "leader" | "member";
   activeMembershipUserKey?: string;
+  rejoinedAt?: string;
 }
 
 export interface JoinRequestRecordV1 {

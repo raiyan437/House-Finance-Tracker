@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   return runProductRead(request, async (context) => {
-    const input = parseSearch(request, { householdId: readInput.householdId, month: readInput.month });
-    return getMonthlyReport(context, householdId(String(input.householdId)) as HouseholdId, String(input.month));
+    const input = parseSearch(request, { householdId: readInput.householdId, month: readInput.month, timeZone: readInput.timeZone });
+    return getMonthlyReport(context, householdId(String(input.householdId)) as HouseholdId, String(input.month), String(input.timeZone));
   });
 }

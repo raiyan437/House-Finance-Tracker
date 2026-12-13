@@ -20,7 +20,7 @@ describe("notification application service", () => {
       listLatestForRecipient: vi.fn(async () => all),
       listPageForRecipient: vi.fn(async ({ offset, limit }: { offset: number; limit: number }) => all.slice(offset, offset + limit)),
       listUnreadForRecipient: vi.fn(async () => all),
-      getForRecipient: vi.fn(),
+      getForRecipient: vi.fn(async (id: NotificationId) => all.find(item => item.notificationId === id)),
     };
     const repositories = {
       notifications: repository,
@@ -31,12 +31,39 @@ describe("notification application service", () => {
     const service = new NotificationApplicationService({ repositories, atomic, session, now: () => createdAt });
 
     const latest = await service.latest();
-    expect(latest.notifications).toHaveLength(6);
+    expect(latest.notifications).toHaveLength(5);
     expect(latest.unreadCount).toBe(6);
     expect(latest.notifications.some((item) => item.title === "Former expense")).toBe(false);
     expect(latest.notifications.every((item) => !Object.prototype.hasOwnProperty.call(item, "recipientUserId"))).toBe(true);
+    await expect(service.markRead(former.notificationId)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    expect(atomic.markNotificationRead).not.toHaveBeenCalled();
     await service.markRead(notificationId(String(retained[0]!.notificationId)));
     expect(atomic.markNotificationRead).toHaveBeenCalledWith({ actorId: actor, notificationId: retained[0]!.notificationId, readAt: createdAt });
+  });
+
+  it("counts visible rows before pagination and safely projects a legacy rejection", async () => {
+    const actor = userId("recipient");
+    const now = isoInstant("2026-12-12T00:00:00.000Z");
+    const rows = Array.from({ length: 52 }, (_, i) => notificationDraft({
+      eventKey: String(i), recipientUserId: actor, createdAt: now, type: i === 2 ? "join-request-rejected" : "expense-created",
+      title: "Expense", body: "Private text", householdId: householdId(i < 3 ? "former" : "active"),
+    }));
+    const service = new NotificationApplicationService({
+      repositories: {
+        memberships: { get: async (id: string) => ({ status: id === "active" ? "active" : "former" }) },
+        notifications: {
+          listPageForRecipient: async ({ offset, limit }: { offset: number; limit: number }) => rows.slice(offset, offset + limit),
+          listUnreadForRecipient: async () => rows,
+        },
+      } as unknown as ApplicationRepositories,
+      atomic: {} as AtomicApplicationPersistence, session: { getCurrentUserId: async () => actor, subscribe: () => () => {} }, now: () => now,
+    });
+    const page = await service.page();
+    expect(page.notifications).toHaveLength(50);
+    expect(page.hasMore).toBe(false);
+    expect(page.notifications[0]).toMatchObject({ scope: "account", body: "Your household join request was rejected." });
+    expect((await service.latest()).notifications).toHaveLength(5);
+    expect((await service.page(50)).notifications).toHaveLength(0);
   });
 
   it.each([0, 1, 5, 6, 49, 50, 51, 101])("marks %i unread notifications in bounded batches and is idempotent", async (count) => {

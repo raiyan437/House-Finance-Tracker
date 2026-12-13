@@ -53,6 +53,7 @@ import { expenseIconCategory } from "@/domain/expenses/expense-icon-category";
 import {
   assertExpenseDateWithinEntryWindow,
   businessDateAt,
+  retainedInstantAt,
 } from "@/domain/dates/business-calendar";
 import {
   isBackdatedAfterSettlement,
@@ -346,6 +347,7 @@ export class ExpenseApplicationService {
       this.deps.repositories.expenseComments.countForExpenses(
         expense.householdId,
         [id],
+        retainedInstantAt(this.deps.values.now()),
       ),
     ]);
     assertCanViewExpense(
@@ -391,6 +393,7 @@ export class ExpenseApplicationService {
       await this.deps.repositories.expenseComments.countForExpenses(
         household,
         visible.map((expense) => expense.expenseId),
+        retainedInstantAt(this.deps.values.now()),
       );
     const confirmedHistory = visible.length
       ? indexConfirmedSettlementHistory(household, settlements)
@@ -432,7 +435,7 @@ export class ExpenseApplicationService {
       actor,
     );
     const comments =
-      await this.deps.repositories.expenseComments.listForExpense(id);
+      await this.deps.repositories.expenseComments.listForExpense(id, retainedInstantAt(this.deps.values.now()));
     const profiles = await this.deps.repositories.profiles.getByIds(
       comments.map((comment) => comment.authorUserId),
     );
@@ -480,7 +483,7 @@ export class ExpenseApplicationService {
     if (replay) {
       assertIdempotentIntent(replay, descriptor);
       const existing = (
-        await this.deps.repositories.expenseComments.listForExpense(id)
+        await this.deps.repositories.expenseComments.listForExpense(id, retainedInstantAt(this.deps.values.now()))
       ).find((comment) => comment.commentId === replay.resourceId);
       if (!existing)
         throw new ApplicationError(

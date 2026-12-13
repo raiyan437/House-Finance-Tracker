@@ -2,6 +2,7 @@ import "server-only";
 import type { TablesDB } from "node-appwrite";
 import { assertGuardIdentity, guardRowId } from "../ids";
 import type { CommandTransaction } from "./tx-runner.server";
+import { isMissingRow } from "../reads/provider-errors.server";
 import { TransactionFailure } from "./tx-errors.server";
 
 export const GUARD_TABLE = "coordination_guards";
@@ -39,7 +40,10 @@ export class CommandGuardEngine {
 
   private async readGuard(kind: GuardKind, subject: string): Promise<Record<string, unknown> | undefined> {
     const rowId = this.rowIdFor(kind, subject);
-    const row = await this.tablesDB.getRow({ databaseId: "hft", tableId: GUARD_TABLE, rowId, transactionId: this.tx.id }).catch(() => undefined);
+    const row = await this.tablesDB.getRow({ databaseId: "hft", tableId: GUARD_TABLE, rowId, transactionId: this.tx.id }).catch((error: unknown) => {
+      if (isMissingRow(error)) return undefined;
+      throw error;
+    });
     if (!row) return undefined;
     // Fail closed on identity drift between derivation and storage.
     assertGuardIdentity({ id: String(row.$id), logicalKey: String(row.logicalKey) }, logicalKey(kind, subject));

@@ -80,7 +80,8 @@ export interface MonthlyReportPageView {
   readonly monthOptions: readonly CalendarMonth[];
   readonly totalSpending: Poisha;
   readonly expenseCount: number;
-  readonly comparison: MonthComparison;
+  readonly spendingUnavailable: boolean;
+  readonly comparison: MonthComparison | Readonly<{ kind: "unavailable" }>;
   readonly dailySpending: readonly DailySpendingPoint[];
   readonly paymentMix: PaymentMixResult;
   readonly members: readonly MonthlyReportMemberView[];
@@ -246,7 +247,12 @@ export function buildDashboardPageView(
   source: AnalyticsSourceSnapshot,
   selectedMonth: CalendarMonth,
   currentMonth: CalendarMonth,
+  earliestRetainedMonth?: CalendarMonth,
 ): DashboardPageView {
+  if (earliestRetainedMonth) {
+    if (selectedMonth < earliestRetainedMonth) selectedMonth = currentMonth;
+    source = { ...source, expenses: source.expenses.filter(row => row.expenseDate >= earliestRetainedMonth + "-01") };
+  }
   const spent = calculateMonthlySpending(source.expenses, selectedMonth);
   return Object.freeze({
     selectedMonth,
@@ -268,7 +274,17 @@ export function buildMonthlyReportPageView(
   selectedMonth: CalendarMonth,
   localMonthOfInstant: (instant: IsoInstant) => CalendarMonth,
   currentMonth: CalendarMonth,
+  earliestRetainedMonth?: CalendarMonth,
+  cutoff?: IsoInstant,
 ): MonthlyReportPageView {
+  const expired = Boolean(earliestRetainedMonth && selectedMonth < earliestRetainedMonth);
+  if (earliestRetainedMonth) {
+    source = {
+      ...source,
+      expenses: source.expenses.filter(row => row.expenseDate >= earliestRetainedMonth + "-01"),
+      settlements: expired ? [] : source.settlements,
+    };
+  }
   const totalSpending = calculateMonthlySpending(source.expenses, selectedMonth);
   const contributions = calculateMemberContributions(source.expenses, selectedMonth).map((entry): MonthlyReportMemberView => Object.freeze({
     ...memberView(source, entry.userId),
@@ -293,15 +309,19 @@ export function buildMonthlyReportPageView(
   ));
   return Object.freeze({
     selectedMonth,
-    monthOptions: monthOptions(source, selectedMonth, currentMonth, localMonthOfInstant),
+    monthOptions: monthOptions(source, selectedMonth, currentMonth, localMonthOfInstant)
+      .filter(month => !earliestRetainedMonth || month >= earliestRetainedMonth),
     totalSpending,
     expenseCount: selectedMonthExpenses(source.expenses, selectedMonth).length,
-    comparison: calculateMonthComparison(totalSpending, calculateMonthlySpending(source.expenses, previousCalendarMonth(selectedMonth))),
+    spendingUnavailable: expired,
+    comparison: earliestRetainedMonth && previousCalendarMonth(selectedMonth) < earliestRetainedMonth
+      ? { kind: "unavailable" as const }
+      : calculateMonthComparison(totalSpending, calculateMonthlySpending(source.expenses, previousCalendarMonth(selectedMonth))),
     dailySpending: calculateDailySpending(source.expenses, selectedMonth),
     paymentMix: calculatePaymentMix(source.expenses, selectedMonth),
     members: Object.freeze(contributions),
     largestExpenses: Object.freeze(selectLargestExpenses(source.expenses, selectedMonth).map((expense) => expenseView(source, expense))),
-    settlementActivity: calculateSettlementActivity(source.settlements, selectedMonth, localMonthOfInstant),
+    settlementActivity: calculateSettlementActivity(source.settlements, selectedMonth, localMonthOfInstant, cutoff),
     currentOutstanding: Object.freeze({ count: source.recommendations.length, total: currentOutstandingTotal }),
   });
 }

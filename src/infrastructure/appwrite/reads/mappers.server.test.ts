@@ -11,6 +11,7 @@ import {
   mapPrivateExpenseCard,
   mapReceiptMetadata,
   mapSettlement,
+  providerInstant,
 } from "./mappers.server";
 
 const INSTANT = "2026-08-20T10:15:30.123Z";
@@ -30,6 +31,13 @@ function expectMalformed(table: string, build: () => unknown): void {
 }
 
 describe("strict provider row mappers", () => {
+  it("rejects impossible calendar values while allowing valid offset rollovers", () => {
+    expect(providerInstant("2028-03-01T00:00:00+06:00")).toBe("2028-02-29T18:00:00.000Z");
+    for (const value of ["2026-02-29T10:00:00Z", "2026-04-31T10:00:00+06:00", "2026-12-01T24:00:00Z"]) {
+      expect(() => providerInstant(value)).toThrow();
+    }
+  });
+
   it("maps a profile and merges only the authoritative Auth email", () => {
     const profile = mapCurrentProfile(row("user_1", { displayName: "Raiyan", avatarFileId: "avatar_private", avatarUpdatedAt: INSTANT, version: 1, createdAt: INSTANT, updatedAt: INSTANT }), "Raiyan@Test.io");
     expect(profile.displayEmail).toBe("Raiyan@Test.io");

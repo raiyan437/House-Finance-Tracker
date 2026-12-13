@@ -8,5 +8,5 @@ export const dynamic = "force-dynamic";
 export const markAllNotificationsReadSchema = z.object({}).strict();
 
 export async function POST(request: NextRequest) {
-  return runTrustedCommand(request, markAllNotificationsReadSchema, (context) => markAllNotificationsRead(context));
+  return runTrustedCommand(request, markAllNotificationsReadSchema, (context) => markAllNotificationsRead(context), "empty");
 }

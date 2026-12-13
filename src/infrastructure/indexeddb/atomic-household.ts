@@ -139,7 +139,7 @@ async createJoinRequest(input: Parameters<AtomicApplicationPersistence["createJo
   }
 
 async acceptJoinRequest(input: Parameters<AtomicApplicationPersistence["acceptJoinRequest"]>[0]): Promise<void> {
-    const tx = (await this.context.db()).transaction(["households", "joinRequests", "memberships", "userProfiles", "notifications", "auditEvents"], "readwrite");
+    const tx = (await this.context.db()).transaction(["households", "joinRequests", "memberships", "userProfiles", "notifications", "auditEvents", "expenses", "settlements", "carriedExpenseBalances"], "readwrite");
     try {
       const existingRaw = await tx.objectStore("joinRequests").get(input.joinRequestId);
       if (!existingRaw) throw householdStateChanged("The join request is no longer available.");
@@ -157,11 +157,32 @@ async acceptJoinRequest(input: Parameters<AtomicApplicationPersistence["acceptJo
       assertActiveMemberCapacity(membershipRows.filter(({ status }) => status === "active").length);
       assertAuditMatches(input.auditEvent, current.householdId, input.actorId);
       await tx.objectStore("joinRequests").put(toJoinRequestRecord({ ...current, status: "accepted", resolvedAt: input.resolvedAt, resolvedByUserId: input.actorId }));
-      await tx.objectStore("memberships").add(toMembershipRecord({ householdId: current.householdId, userId: current.userId, status: "active", role: "member" }));
+      const previous = membershipRows.find(row => row.userId === current.userId);
+      if (previous && fromMembershipRecord(previous, membershipKey(current.householdId, current.userId)).status !== "former") {
+        throw householdStateChanged("The requester is already a member.");
+      }
+      if (previous) {
+        const [expenses, settlements, carry] = await Promise.all([
+          tx.objectStore("expenses").index("householdId").getAll(current.householdId),
+          tx.objectStore("settlements").index("householdId").getAll(current.householdId),
+          tx.objectStore("carriedExpenseBalances").get(current.householdId),
+        ]);
+        const payments = settlements.map(row => fromSettlementRecord(row, row.id));
+        const sheet = calculateHouseholdBalances(current.householdId, membershipRows.map(row => fromMembershipRecord(row, row.key)),
+          expenses.map(row => toBalanceExpense(fromExpenseRecord(row, row.id))), payments, fromCarriedExpenseBalances(carry));
+        if (sheet.balances.find(entry => entry.memberId === current.userId)?.balance !== 0 ||
+            payments.some(payment => payment.status === "pending" && [payment.senderId, payment.receiverId].includes(current.userId))) {
+          throw householdStateChanged("Resolve the previous membership balance before rejoining.");
+        }
+      }
+      await tx.objectStore("memberships").put(toMembershipRecord({
+        householdId: current.householdId, userId: current.userId, status: "active", role: "member",
+        ...(previous ? { rejoinedAt: input.resolvedAt } : {}),
+      }));
       await tx.objectStore("auditEvents").add(toAuditRecord(input.auditEvent));
       const memberships = membershipRows.map((row) => fromMembershipRecord(row, row.key));
       const name = await notificationActorName(tx, input.actorId);
-      await stageNotifications(tx, [notificationDraft({ eventKey: input.auditEvent.auditEventId, recipientUserId: current.userId, type: "join-request-accepted", title: "Join request accepted", body: `${name} accepted your request to join the household`, createdAt: input.resolvedAt, householdId: current.householdId, entityType: "household", entityId: current.householdId }), ...householdNotifications({ eventKey: input.auditEvent.auditEventId, actorId: input.actorId, householdId: current.householdId, type: "member-joined", title: "New household member", body: `${name} joined the household`, createdAt: input.resolvedAt, entityType: "membership", entityId: current.userId, memberships: memberships.filter((member) => member.userId !== current.userId) })]);
+      await stageNotifications(tx, [notificationDraft({ eventKey: input.auditEvent.auditEventId, recipientUserId: current.userId, type: "join-request-accepted", title: "Join request accepted", body: `${name} accepted your request to join the household`, createdAt: input.resolvedAt, householdId: current.householdId, entityType: "household", entityId: current.householdId }), ...householdNotifications({ eventKey: input.auditEvent.auditEventId, actorId: input.actorId, householdId: current.householdId, type: "member-joined", title: "New household member", body: `${await notificationActorName(tx, current.userId)} joined the household`, createdAt: input.resolvedAt, entityType: "membership", entityId: current.userId, memberships: memberships.filter((member) => member.userId !== current.userId) })]);
       await tx.done;
     } catch (error) { abortSafely(tx); persistenceFailure(error); }
   }
@@ -193,8 +214,7 @@ async transitionJoinRequest(input: Parameters<AtomicApplicationPersistence["tran
       await tx.objectStore("joinRequests").put(toJoinRequestRecord({ ...current, status: input.status, resolvedAt: input.resolvedAt, resolvedByUserId: input.actorId }));
       await tx.objectStore("auditEvents").add(toAuditRecord(input.auditEvent));
       if (input.status === "rejected") {
-        const name = await notificationActorName(tx, input.actorId);
-        await stageNotifications(tx, [notificationDraft({ eventKey: input.auditEvent.auditEventId, recipientUserId: current.userId, type: "join-request-rejected", title: "Join request rejected", body: `${name} rejected your household join request`, createdAt: input.resolvedAt, householdId: current.householdId, entityType: "household", entityId: current.householdId })]);
+        await stageNotifications(tx, [notificationDraft({ eventKey: input.auditEvent.auditEventId, recipientUserId: current.userId, type: "join-request-rejected", title: "Join request rejected", body: "Your household join request was rejected.", createdAt: input.resolvedAt, accountScoped: true })]);
       }
       await tx.done;
     } catch (error) { abortSafely(tx); persistenceFailure(error); }

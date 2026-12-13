@@ -9,6 +9,11 @@ function statusCode(error: unknown): number | undefined {
   return typeof candidate.code === "number" ? candidate.code : undefined;
 }
 
+export function isMissingRow(error: unknown): boolean {
+  const type = (error as { type?: string } | null)?.type;
+  return statusCode(error) === 404 && (type === "row_not_found" || type === "document_not_found");
+}
+
 export function isProviderNotFound(error: unknown): boolean {
   const status = statusCode(error);
   return status !== undefined && PROVIDER_NOT_FOUND_CODES.has(status);

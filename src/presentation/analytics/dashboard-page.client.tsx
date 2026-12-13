@@ -79,12 +79,17 @@ function DashboardAnalytics({ sessionUserId, householdId }: Readonly<{ sessionUs
     const currentRequest = ++request.current;
     void analyticsActions.getDashboard(householdId, month)
       .then((view: DashboardPageView) => {
-        if (request.current === currentRequest) setLoadState({ status: "ready", requestKey, view });
+        if (request.current !== currentRequest) return;
+        if (view.selectedMonth !== month) {
+          sessionSelectedMonths.set(selectionKey, view.selectedMonth);
+          setMonthState(view.selectedMonth);
+        }
+        setLoadState({ status: "ready", requestKey, view });
       })
       .catch(() => {
         if (request.current === currentRequest) setLoadState({ status: "error", requestKey });
       });
-  }, [analyticsActions, householdId, month, requestKey]);
+  }, [analyticsActions, householdId, month, requestKey, selectionKey]);
 
   return (
     <PageContainer className="space-y-5">

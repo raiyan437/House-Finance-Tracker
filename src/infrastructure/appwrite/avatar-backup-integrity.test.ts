@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { assertAvatarBackupCoverage } from "../../../scripts/avatar-backup-integrity";
 
 const profiles = [
-  { $id: "u_with", avatarFileId: "avatar_private", avatarUpdatedAt: "2026-09-01T00:00:00.000Z" },
+  { $id: "u_with", avatarFileId: "avatar_" + "a".repeat(29), avatarUpdatedAt: "2026-09-01T00:00:00.000Z" },
+  { $id: "u_empty", avatarFileId: "", avatarUpdatedAt: null },
+  { $id: "u_missing" },
   { $id: "u_without", avatarFileId: null, avatarUpdatedAt: null },
 ];
 

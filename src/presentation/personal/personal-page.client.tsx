@@ -270,7 +270,7 @@ export function PersonalPageClient() {
   const runtime = useApplicationRuntime();
   return (
     <PageContainer className="space-y-5">
-      <PageHeader description="Track your salary, personal expenses, and share of household spending." title="Personal" />
+      <PageHeader description="Track your salary, personal expenses, and share of household spending. Salary and expense details older than the current and previous two months are permanently deleted." title="Personal" />
       {runtime.status === "loading" ? <LoadingState label="Opening Personal" /> : null}
       {runtime.status === "error" ? <ErrorState title="Personal could not be opened" description={runtime.message} onRetry={runtime.retry} /> : null}
       {runtime.status === "ready" && runtime.personalActions ? (

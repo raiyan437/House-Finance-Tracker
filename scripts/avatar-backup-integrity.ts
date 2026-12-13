@@ -1,5 +1,14 @@
+import { isAvatarStorageFileId } from "../src/infrastructure/appwrite/ids";
+
 export interface AvatarBackupEntryIdentity {
   readonly userId: string;
+}
+
+export function hasAvatar(profile: Record<string, unknown>): boolean {
+  const id = profile.avatarFileId;
+  if (id == null || id === "") return false;
+  if (typeof id !== "string" || !isAvatarStorageFileId(id)) throw new Error("Profile has an invalid avatar pointer.");
+  return true;
 }
 
 export function assertAvatarBackupCoverage(
@@ -9,10 +18,9 @@ export function assertAvatarBackupCoverage(
   const pointedProfiles = new Map<string, Record<string, unknown>>();
   for (const profile of profileRows) {
     const userId = String(profile.$id ?? "");
-    const fileId = profile.avatarFileId;
     const updatedAt = profile.avatarUpdatedAt;
-    if (typeof fileId === "string" && fileId.length > 0) {
-      if (!userId || !fileId.startsWith("avatar_") || typeof updatedAt !== "string" || Number.isNaN(new Date(updatedAt).getTime())) {
+    if (hasAvatar(profile)) {
+      if (!userId || typeof updatedAt !== "string" || Number.isNaN(new Date(updatedAt).getTime())) {
         throw new Error(`Profile ${userId || "unknown"} has invalid avatar infrastructure.`);
       }
       pointedProfiles.set(userId, profile);

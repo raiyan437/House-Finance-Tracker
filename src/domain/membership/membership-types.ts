@@ -4,6 +4,8 @@ export type MembershipStatus = "active" | "former";
 export type HouseholdRole = "leader" | "member";
 
 export interface MembershipSnapshot {
+  /** Start of the current period when a former member has returned. */
+  readonly rejoinedAt?: import("../shared/instant").IsoInstant;
   readonly householdId: HouseholdId;
   readonly userId: UserId;
   readonly status: MembershipStatus;

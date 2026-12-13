@@ -1,9 +1,9 @@
 ﻿import "server-only";
 import type { HouseholdAccessState } from "@/application/services/application-services";
 import type { ProductCapabilities } from "@/application/runtime-capabilities";
-import { calendarMonth, localCalendarMonthFromInstant, type CalendarMonth } from "@/application/analytics/calendar-month";
+import { calendarMonth, calendarMonthInZone, type CalendarMonth } from "@/application/analytics/calendar-month";
 import { businessDateAt } from "@/domain/dates/business-calendar";
-import type { CardId, ExpenseId, HouseholdId, SettlementId } from "@/domain/shared/identifiers";
+import type { CardId, ExpenseId, HouseholdId, SettlementId, NotificationId } from "@/domain/shared/identifiers";
 import { projectCurrentSession, type CurrentSessionView } from "@/application/session/current-session-view";
 import type { ProductRequestContext } from "./context.server";
 
@@ -85,12 +85,12 @@ export function getCardRemovalPreview(context: ProductRequestContext, cardId: Ca
   return context.application.cards.getMyCardRemovalPreview(cardId);
 }
 
-export function getDashboard(context: ProductRequestContext, householdId: HouseholdId, month: CalendarMonth) {
-  return context.application.analytics.getDashboard(householdId, month);
+export function getDashboard(context: ProductRequestContext, householdId: HouseholdId, month: CalendarMonth, timeZone: string) {
+  return context.application.analytics.getDashboard(householdId, month, calendarMonthInZone(timeZone));
 }
 
-export function getMonthlyReport(context: ProductRequestContext, householdId: HouseholdId, monthValue: string) {
-  return context.application.analytics.getMonthlyReport(householdId, calendarMonth(monthValue), localCalendarMonthFromInstant);
+export function getMonthlyReport(context: ProductRequestContext, householdId: HouseholdId, monthValue: string, timeZone: string) {
+  return context.application.analytics.getMonthlyReport(householdId, calendarMonth(monthValue), calendarMonthInZone(timeZone));
 }
 
 export async function getPersonalMonth(context: ProductRequestContext, monthValue: string) {
@@ -101,6 +101,6 @@ export function getLatestNotifications(context: ProductRequestContext) {
   return context.application.notifications.latest();
 }
 
-export function getNotifications(context: ProductRequestContext, offset: number) {
-  return context.application.notifications.page(offset);
+export function getNotifications(context: ProductRequestContext, offset: number, after?: NotificationId) {
+  return context.application.notifications.page(offset, after);
 }

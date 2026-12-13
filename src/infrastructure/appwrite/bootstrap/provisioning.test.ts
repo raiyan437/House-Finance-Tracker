@@ -103,7 +103,7 @@ function makeFakeBackend(tables: FakeTables = {}) {
       state.calls.push(`index:create:${tableId}.${key}`);
       state.tables[tableId]?.indexes.push({ key, status: "processing" });
     },
-    upsertRow: async ({ rowId }: { rowId: string }) => {
+    createRow: async ({ rowId }: { rowId: string }) => {
       state.calls.push(`row:schema_metadata.${rowId}`);
     },
   } as unknown as TablesDB;
@@ -150,7 +150,7 @@ describe("provider-readiness provisioning", () => {
     }, 25);
     const result = await applySchemaPlan(plan, fake.clients, { dryRun: false, pollIntervalMs: 2, barrierTimeoutMs: 1000 });
     expect(result.performed.filter((action) => action.startsWith("table:complete")).length).toBe(TABLES.length);
-    expect(result.performed.at(-1)).toContain("schema_metadata:upsert");
+    expect(result.performed.at(-1)).toContain("schema_metadata:publish");
   });
 
   it("stops immediately when a column reaches a fatal provider state and withholds schema metadata", async () => {

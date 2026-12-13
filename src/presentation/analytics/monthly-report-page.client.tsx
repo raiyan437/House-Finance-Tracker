@@ -89,6 +89,7 @@ export function MonthlyReportPageClient() {
 
 function comparisonText(view: MonthlyReportPageView): Readonly<{ primary: string; secondary: string }> {
   const comparison = view.comparison;
+  if (comparison.kind === "unavailable") return { primary: "Comparison unavailable", secondary: "Earlier spending history has expired" };
   if (comparison.kind === "no-spending-either-month") {
     return { primary: "No spending in either month", secondary: `${formatBdt(comparison.delta)} change` };
   }
@@ -106,6 +107,17 @@ function comparisonText(view: MonthlyReportPageView): Readonly<{ primary: string
 }
 
 export function MonthlyReportContent({ view }: Readonly<{ view: MonthlyReportPageView }>) {
+  if (view.spendingUnavailable) {
+    return (
+      <div className="journey-report-content space-y-6">
+        <Surface>
+          <h2 className="panel-title">{formatCalendarMonth(view.selectedMonth)}</h2>
+          <p className="mt-2 text-body text-text-secondary">Spending history is unavailable for this month.</p>
+        </Surface>
+        <p className="text-caption text-text-muted">Completed payments are shown only for the current and previous two months.</p>
+      </div>
+    );
+  }
   const comparison = comparisonText(view);
   const trendSummary = view.totalSpending === 0
     ? `No spending in ${formatCalendarMonth(view.selectedMonth)}. All ${view.dailySpending.length} days are represented with zero spending.`

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { IDBPDatabase } from "idb";
 
 import type { AuditEvent, Expense, Household, JoinRequest } from "@/domain/records/domain-records";
+import { expenseInvolvesFormerMember } from "@/domain/expenses/expense-financial-fingerprint";
 import { expenseDate } from "@/domain/dates/expense-date";
 import { poisha, positivePoisha } from "@/domain/money/poisha";
 import {
@@ -152,6 +153,24 @@ describe("Phase 10 authoritative household management persistence", () => {
     }
     return household;
   }
+
+  it("reuses a former leader's membership without changing prior-period expense locks", async () => {
+    const leader = userId("current-leader");
+    const applicant = userId("former-leader");
+    const house = await createHouse("801", leader);
+    await repositories.memberships.create({ householdId: house.householdId, userId: applicant, status: "former", role: "leader" });
+    const request: JoinRequest = { joinRequestId: joinRequestId("reapply"), householdId: house.householdId,
+      userId: applicant, status: "pending", createdAt: now };
+    await db.add("joinRequests", toJoinRequestRecord(request));
+    await atomic.acceptJoinRequest({ joinRequestId: request.joinRequestId, actorId: leader, resolvedAt: now,
+      auditEvent: event("approve-return", house.householdId, leader, "accepted", "join-request", request.joinRequestId) });
+    const members = await repositories.memberships.listByHousehold(house.householdId);
+    expect(members).toHaveLength(2);
+    expect(members.find(member => member.userId === applicant)).toMatchObject({ status: "active", role: "member", rejoinedAt: now });
+    const row = { ...expense(house.householdId, leader, applicant, "period-check"), deleted: false };
+    expect(expenseInvolvesFormerMember({ ...row, createdAt: isoInstant("2026-08-18T00:00:00.000Z") }, members)).toBe(true);
+    expect(expenseInvolvesFormerMember({ ...row, createdAt: isoInstant("2026-08-20T00:00:00.000Z") }, members)).toBe(false);
+  });
 
   it("transfers exactly one active Leader despite balances and a Pending Settlement", async () => {
     const leader = userId("transfer-leader");

@@ -15,6 +15,7 @@ const TABLE = {
   memberships: "memberships",
   expenses: "expenses",
   personalExpenses: "personal_expenses",
+  salaries: "personal_salaries",
   carriedExpenseBalances: "carried_expense_balances",
   comments: "expense_comments",
   privateCardDetails: "expense_card_private_details",
@@ -56,7 +57,7 @@ function receiptFileId(metadata) {
   const fileId = String(metadata.storageFileId);
   // Before avatars were introduced, receipt files and metadata had the same
   // 34-character command digest under f_ and r_ prefixes.
-  if (isReceiptStorageId(fileId) ||
+  if ((isReceiptStorageId(fileId) && metadataIdFromStorage(fileId) === metadata.$id) ||
       (/^f_[a-f0-9]{34}$/.test(fileId) && metadata.$id === `r_${fileId.slice(2)}`)) {
     return fileId;
   }
@@ -104,7 +105,7 @@ async function optional(run) {
   try {
     return await run();
   } catch (error) {
-    if (isNotFound(error)) return undefined;
+    if (isNotFound(error) && ["row_not_found", "document_not_found"].includes(error.type)) return undefined;
     throw error;
   }
 }
@@ -187,11 +188,14 @@ async function resumeScan(read, queries, previous) {
 async function counterValue(tables, transactionId, logicalKey) {
   const rowId = guardId(logicalKey);
   const row = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.guards, rowId, transactionId }));
+  if (row && (row.logicalKey !== logicalKey || !Number.isSafeInteger(row.counter) || row.counter < 0 ||
+      !Number.isSafeInteger(row.version) || row.version < 0)) throw new Error("Invalid receipt counter.");
   return { row, rowId, value: row ? Number(row.counter) : 0 };
 }
 
 async function writeCounter(tables, transactionId, logicalKey, value, now) {
   const current = await counterValue(tables, transactionId, logicalKey);
+  if (!Number.isSafeInteger(value)) throw new Error("Invalid receipt usage.");
   const safe = Math.max(0, value);
   if (current.row) {
     await tables.updateRow({ databaseId: DATABASE_ID, tableId: TABLE.guards, rowId: current.rowId, data: { counter: safe, version: Number(current.row.version) + 1 }, transactionId });
@@ -213,6 +217,42 @@ async function releaseReceiptCapacity(tables, transactionId, receipt, now) {
   }
 }
 
+async function stageCleanup(tables, transactionId, receipt, now) {
+  const logicalKey = `receipt-cleanup:${receipt.$id}`;
+  const rowId = guardId(logicalKey);
+  const fileId = receiptFileId(receipt);
+  await tables.createRow({ databaseId: DATABASE_ID, tableId: TABLE.guards, rowId, transactionId,
+    data: { logicalKey, ownerValue: fileId, counter: receipt.sizeBytes, version: 1, createdAt: now } });
+}
+
+async function finishCleanup(tables, storage, receiptId) {
+  const logicalKey = `receipt-cleanup:${receiptId}`;
+  const rowId = guardId(logicalKey);
+  const key = { databaseId: DATABASE_ID, tableId: TABLE.guards, rowId };
+  const marker = await optional(() => tables.getRow(key));
+  if (!marker) return;
+  const fileId = receiptFileId({ $id: receiptId, storageFileId: marker.ownerValue });
+  if (marker.logicalKey !== logicalKey || (isReceiptStorageId(fileId) && metadataIdFromStorage(fileId) !== receiptId)) {
+    throw new Error("Invalid receipt cleanup identity.");
+  }
+  await storage.deleteFile({ bucketId: BUCKET_ID, fileId }).catch(error => {
+    if (!isNotFound(error) || error.type !== "storage_file_not_found") throw error;
+  });
+  await transaction(tables, async transactionId => {
+    const current = await optional(() => tables.getRow({ ...key, transactionId }));
+    if (current?.logicalKey === logicalKey && current.ownerValue === fileId) await tables.deleteRow({ ...key, transactionId });
+  });
+}
+
+async function resumeCleanup(tables, storage, withinBudget) {
+  const pending = await tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.guards,
+    queries: [Query.startsWith("logicalKey", "receipt-cleanup:"), Query.orderAsc("$id"), Query.limit(PAGE_SIZE)] });
+  for (const marker of pending.rows) {
+    if (!withinBudget()) break;
+    await finishCleanup(tables, storage, marker.logicalKey.slice("receipt-cleanup:".length));
+  }
+}
+
 async function retentionStage({ tables, storage, now, cutoff, withinBudget }) {
   const previous = await cursor(tables, "retention");
   const queries = [Query.equal("contentState", "available"), Query.lessThan("createdAt", cutoff), Query.orderAsc("$id"), Query.limit(PAGE_SIZE)];
@@ -226,17 +266,15 @@ async function retentionStage({ tables, storage, now, cutoff, withinBudget }) {
       break;
     }
     const current = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.receipts, rowId: candidate.$id }));
-    if (current && current.contentState === "available" && String(current.createdAt) < cutoff) {
-      const fileId = receiptFileId(current);
-      await storage.deleteFile({ bucketId: BUCKET_ID, fileId }).catch((error) => {
-        if (!isNotFound(error)) throw error;
-      });
+    if (current && current.contentState === "available" && Date.parse(current.createdAt) < Date.parse(cutoff)) {
       await transaction(tables, async (transactionId) => {
         const locked = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.receipts, rowId: current.$id, transactionId }));
-        if (!locked || locked.contentState !== "available" || String(locked.createdAt) >= cutoff) return;
+        if (!locked || locked.contentState !== "available" || Date.parse(locked.createdAt) >= Date.parse(cutoff)) return;
         await tables.updateRow({ databaseId: DATABASE_ID, tableId: TABLE.receipts, rowId: current.$id, data: { contentState: "retention-expired", contentRemovedAt: now, contentRemovedByUserId: null }, transactionId });
         await releaseReceiptCapacity(tables, transactionId, locked, now);
+        await stageCleanup(tables, transactionId, locked, now);
       });
+      await finishCleanup(tables, storage, current.$id);
       processed += 1;
     }
     lastCursor = String(candidate.$id);
@@ -260,7 +298,7 @@ async function notificationRetentionStage({ tables, now, cutoff, withinBudget })
     }
     const didRemove = await transaction(tables, async (transactionId) => {
       const current = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.notifications, rowId: candidate.$id, transactionId }));
-      if (!current || String(current.createdAt) >= cutoff) return false;
+      if (!current || Date.parse(current.createdAt) >= Date.parse(cutoff)) return false;
       await tables.deleteRow({ databaseId: DATABASE_ID, tableId: TABLE.notifications, rowId: candidate.$id, transactionId });
       return true;
     });
@@ -430,23 +468,24 @@ async function deleteReceiptRowsForExpense({ tables, storage, expenseId, househo
       const receiptId = String(candidate.$id);
       const metadata = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.receipts, rowId: receiptId }));
       if (!metadata || String(metadata.expenseId) !== expenseId) continue;
-      const fileId = receiptFileId(metadata);
+      await finishCleanup(tables, storage, receiptId);
       const dependents = await receiptDependents({ tables, expenseId, householdId, receiptId, cutoffDate, withinBudget, now });
       if (dependents !== "complete") return dependents;
-      await storage.deleteFile({ bucketId: BUCKET_ID, fileId }).catch((error) => {
-        if (!isNotFound(error)) throw error;
-      });
       const stillExpired = await transaction(tables, async (transactionId) => {
         const expense = await expiredExpenseInTransaction(tables, transactionId, expenseId, cutoffDate, householdId);
         if (!expense) return false;
         await touchFinancialGuard(tables, transactionId, householdId, now);
         const current = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.receipts, rowId: receiptId, transactionId }));
         if (!current || String(current.expenseId) !== expenseId) return true;
-        if (current.contentState === "available") await releaseReceiptCapacity(tables, transactionId, current, now);
+        if (current.contentState === "available") {
+          await releaseReceiptCapacity(tables, transactionId, current, now);
+          await stageCleanup(tables, transactionId, current, now);
+        }
         await tables.deleteRow({ databaseId: DATABASE_ID, tableId: TABLE.receipts, rowId: receiptId, transactionId });
         return true;
       });
       if (!stillExpired) return "stale";
+      await finishCleanup(tables, storage, receiptId);
     }
   }
 }
@@ -523,6 +562,16 @@ async function cleanupExpenseDependents({ tables, storage, expenseId, householdI
   return "complete";
 }
 
+async function verifyHistoricalMembers(tables, householdId, members, transactionId) {
+  for (const memberId of members) {
+    const rowId = membershipRowId(householdId, memberId);
+    const row = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.memberships, rowId, transactionId }));
+    if (!row || row.householdId !== householdId || row.userId !== memberId || !["active", "former"].includes(row.status)) {
+      throw new Error("An expired Expense or carry row references an unknown Household member; retention stopped safely.");
+    }
+  }
+}
+
 async function compactExpiredExpense({ tables, expenseId, cutoffDate, now }) {
   return transaction(tables, async (transactionId) => {
     const expense = await expiredExpenseInTransaction(tables, transactionId, expenseId, cutoffDate);
@@ -550,24 +599,13 @@ async function compactExpiredExpense({ tables, expenseId, cutoffDate, now }) {
 
     const delta = expense.deletedAt ? new Map() : expenseContribution(expense);
     const knownMembers = new Set([...prior.keys(), ...delta.keys()]);
-    for (const memberId of knownMembers) {
-      const memberRow = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.memberships, rowId: membershipRowId(householdId, memberId), transactionId }));
-      if (!memberRow || String(memberRow.householdId) !== householdId || String(memberRow.userId) !== memberId || !["active", "former"].includes(String(memberRow.status))) {
-        throw new Error("An expired Expense or carry row references an unknown Household member; retention stopped safely.");
-      }
-    }
+    await verifyHistoricalMembers(tables, householdId, knownMembers, transactionId);
 
     // Before compaction the balance contribution is existing carry plus this
     // expense. After compaction the carry must equal that exact vector.
     const next = new Map(prior);
     for (const [memberId, amount] of delta) next.set(memberId, (next.get(memberId) ?? 0n) + amount);
-    const before = new Map(prior);
-    for (const [memberId, amount] of delta) before.set(memberId, (before.get(memberId) ?? 0n) + amount);
-    assertZeroSum(before, "The pre-compaction Household carry plus Expense is not zero-sum; retention stopped safely.");
     assertZeroSum(next, "The new Household carry does not sum to zero; retention stopped safely.");
-    if (!sameAmounts(before, next)) {
-      throw new Error("Household balance parity failed while compacting an Expense.");
-    }
 
     for (const memberId of new Set([...rowByMember.keys(), ...next.keys()])) {
       const amount = next.get(memberId) ?? 0n;
@@ -599,6 +637,34 @@ async function compactExpiredExpense({ tables, expenseId, cutoffDate, now }) {
       throw new Error("An expired Expense still has linked records; retention stopped safely.");
     }
     await tables.deleteRow({ databaseId: DATABASE_ID, tableId: TABLE.expenses, rowId: expenseId, transactionId });
+
+    // Compare the actual staged rows with each member's paid-minus-share position.
+    // Do not use the write-side contribution map as the reference.
+    const [readback, remaining] = await Promise.all([
+      tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.carriedExpenseBalances,
+        queries: [Query.equal("householdId", householdId), Query.orderAsc("$id"), Query.limit(40)], transactionId }),
+      tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.expenses,
+        queries: [Query.equal("$id", expenseId), Query.limit(1)], transactionId }),
+    ]);
+    if (remaining.rows.length || readback.rows.length >= 40) throw new Error("Compaction readback is incomplete.");
+    const actual = new Map();
+    for (const row of readback.rows) {
+      if (row.householdId !== householdId || actual.has(row.memberId) || !knownMembers.has(row.memberId)) {
+        throw new Error("Unexpected staged carry identity.");
+      }
+      actual.set(row.memberId, parsePoisha(row.amountPoisha));
+    }
+    const expected = new Map(prior);
+    if (!expense.deletedAt) {
+      const shares = JSON.parse(expense.allocationsJson);
+      const members = new Set([expense.payerId, ...shares.map(item => item.participantId)]);
+      for (const id of members) {
+        const paid = id === expense.payerId ? parsePoisha(expense.amountPoisha) : 0n;
+        const share = shares.find(item => item.participantId === id);
+        expected.set(id, (prior.get(id) ?? 0n) + paid - (share ? parsePoisha(share.sharePoisha) : 0n));
+      }
+    }
+    if (!sameAmounts(expected, actual)) throw new Error("Household balance parity failed while compacting an Expense.");
     return true;
   });
 }
@@ -616,6 +682,7 @@ async function householdExpenseRetentionStage({ tables, storage, now, cutoffDate
     const current = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.expenses, rowId: expenseId }));
     if (current && String(current.expenseDate) < cutoffDate) {
       const householdId = String(current.householdId);
+      if (!current.deletedAt) await verifyHistoricalMembers(tables, householdId, expenseContribution(current).keys());
       const dependents = await cleanupExpenseDependents({ tables, storage, expenseId, householdId, cutoffDate, now, withinBudget });
       if (dependents === "budget") { completedPage = false; break; }
       if (dependents === "complete") {
@@ -690,6 +757,7 @@ async function staleReservationStage({ tables, storage, now, withinBudget }) {
       const locked = await optional(() => tables.getRow({ databaseId: DATABASE_ID, tableId: TABLE.reservations, rowId: candidate.$id, transactionId }));
       if (!locked || locked.state !== "reserved" || String(locked.expiresAt) >= now) return false;
       await tables.updateRow({ databaseId: DATABASE_ID, tableId: TABLE.reservations, rowId: candidate.$id, data: { state: "abandoned" }, transactionId });
+      await releaseReceiptCapacity(tables, transactionId, { ...locked, sizeBytes: locked.bytes }, now);
       return true;
     });
     if (!claimed) {
@@ -712,7 +780,7 @@ async function staleReservationStage({ tables, storage, now, withinBudget }) {
     }
     if (fileId) {
       await storage.deleteFile({ bucketId: BUCKET_ID, fileId }).catch((error) => {
-        if (!isNotFound(error)) throw error;
+        if (!isNotFound(error) || error.type !== "storage_file_not_found") throw error;
       });
     }
     await transaction(tables, async (transactionId) => {
@@ -755,7 +823,7 @@ async function orphanStage({ tables, storage, nowMs, now, withinBudget }) {
     const untrackedAndOld = !metadata && !reservation && Date.parse(file.$createdAt) <= nowMs - ORPHAN_GRACE_MS;
     if (terminal || untrackedAndOld) {
       await storage.deleteFile({ bucketId: BUCKET_ID, fileId: file.$id }).catch((error) => {
-        if (!isNotFound(error)) throw error;
+        if (!isNotFound(error) || error.type !== "storage_file_not_found") throw error;
       });
       processed += 1;
     }
@@ -794,7 +862,7 @@ async function avatarOrphanStage({ tables, storage, nowMs, now, withinBudget }) 
     const fileId = String(file.$id);
     if (isAvatarStorageId(fileId) && !authoritative.has(fileId) && Date.parse(file.$createdAt) <= nowMs - ORPHAN_GRACE_MS) {
       await storage.deleteFile({ bucketId: BUCKET_ID, fileId }).catch((error) => {
-        if (!isNotFound(error)) throw error;
+        if (!isNotFound(error) || error.type !== "storage_file_not_found") throw error;
       });
       processed += 1;
     }
@@ -805,39 +873,230 @@ async function avatarOrphanStage({ tables, storage, nowMs, now, withinBudget }) 
   return processed;
 }
 
-async function quotaStage({ tables, now }) {
-  const [receiptPage, reservationPage, guardPage] = await Promise.all([
-    tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.receipts, queries: [Query.equal("contentState", "available"), Query.limit(5000)] }),
-    tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.reservations, queries: [Query.equal("state", "reserved"), Query.limit(5000)] }),
-    tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.guards, queries: [Query.limit(5000)] }),
+async function quotaRows(tables, tableId, filters, withinBudget) {
+  const rows = [];
+  for (;;) {
+    if (!withinBudget()) throw new Error("Quota scan exceeded the work budget.");
+    const queries = afterRowId([...filters, Query.orderAsc("$id"), Query.limit(100)], rows.at(-1)?.$id);
+    const page = await tables.listRows({ databaseId: DATABASE_ID, tableId, queries });
+    if (rows.length && page.rows[0]?.$id === rows.at(-1).$id) throw new Error("Quota scan stalled.");
+    rows.push(...page.rows);
+    if (page.rows.length < 100) return rows;
+  }
+}
+
+async function quotaStage({ tables, now, withinBudget }, retries = 1) {
+  const revision = await counterValue(tables, undefined, "receipt-project-bytes");
+  const [receipts, reservations, guards] = await Promise.all([
+    quotaRows(tables, TABLE.receipts, [Query.equal("contentState", "available")], withinBudget),
+    quotaRows(tables, TABLE.reservations, [Query.equal("state", "reserved")], withinBudget),
+    quotaRows(tables, TABLE.guards, [Query.startsWith("logicalKey", "receipt-")], withinBudget),
   ]);
   const desired = new Map([["receipt-project-bytes", 0]]);
-  for (const row of receiptPage.rows) {
+  for (const row of receipts) {
     desired.set(`receipt-count:${row.expenseId}`, (desired.get(`receipt-count:${row.expenseId}`) ?? 0) + 1);
     desired.set(`receipt-uploader-bytes:${row.uploaderId}`, (desired.get(`receipt-uploader-bytes:${row.uploaderId}`) ?? 0) + Number(row.sizeBytes));
     desired.set("receipt-project-bytes", (desired.get("receipt-project-bytes") ?? 0) + Number(row.sizeBytes));
   }
-  for (const row of reservationPage.rows) {
+  for (const row of reservations) {
     desired.set(`receipt-count:${row.expenseId}`, (desired.get(`receipt-count:${row.expenseId}`) ?? 0) + 1);
     desired.set(`receipt-uploader-bytes:${row.uploaderId}`, (desired.get(`receipt-uploader-bytes:${row.uploaderId}`) ?? 0) + Number(row.bytes));
     desired.set("receipt-project-bytes", (desired.get("receipt-project-bytes") ?? 0) + Number(row.bytes));
   }
-  for (const row of guardPage.rows) {
+  for (const row of guards) {
     const key = String(row.logicalKey ?? "");
     if (key.startsWith("receipt-count:") || key.startsWith("receipt-uploader-bytes:")) {
       if (!desired.has(key)) desired.set(key, 0);
     }
   }
-  const ordered = [...desired].sort(([left], [right]) => guardId(left).localeCompare(guardId(right)));
-  const previous = await cursor(tables, "quota");
-  const start = previous ? Math.max(0, ordered.findIndex(([key]) => guardId(key) === previous) + 1) : 0;
-  const page = ordered.slice(start, start + PAGE_SIZE);
-  await transaction(tables, async (transactionId) => {
-    for (const [key, value] of page) await writeCounter(tables, transactionId, key, value, now);
-  });
-  const next = start + page.length < ordered.length && page.length ? guardId(page.at(-1)[0]) : undefined;
-  await saveCursor(tables, "quota", next, now);
-  return { repaired: page.length, projectBytes: desired.get("receipt-project-bytes") ?? 0 };
+  const actual = new Map(guards.map(row => [row.logicalKey, Number(row.counter)]));
+  const changes = [...desired].filter(([key, value]) => actual.get(key) !== value);
+  const projectBytes = desired.get("receipt-project-bytes");
+  if (!changes.length) return { repaired: 0, projectBytes };
+  const page = changes.filter(([key]) => key !== "receipt-project-bytes").slice(0, PAGE_SIZE);
+  try {
+    await transaction(tables, async transactionId => {
+      const locked = await counterValue(tables, transactionId, "receipt-project-bytes");
+      if (locked.row?.version !== revision.row?.version || locked.value !== revision.value) {
+        throw Object.assign(new Error("Receipt usage changed during reconciliation."), { code: 409 });
+      }
+      // Every usage transition touches this guard, including finalize and abandonment.
+      await writeCounter(tables, transactionId, "receipt-project-bytes", projectBytes, now);
+      for (const [key, value] of page) await writeCounter(tables, transactionId, key, value, now);
+    });
+  } catch (error) {
+    if (error.code === 409 && retries && withinBudget()) return quotaStage({ tables, now, withinBudget }, retries - 1);
+    throw error;
+  }
+  return { repaired: page.length + Number(actual.get("receipt-project-bytes") !== projectBytes), projectBytes };
+}
+
+const authWindows = new Map([
+  ["auth-login", 900], ["auth-signup", 86400], ["auth-verification-email", 3600],
+  ["auth-verification-confirm", 900], ["auth-recovery", 3600], ["auth-reset", 900], ["house-code", 3600],
+]);
+
+export function expiredAuthWindow(row, nowMs) {
+  const match = /^auth-rate:([a-z-]+):[a-f0-9]{64}:(\d+)$/.exec(row?.logicalKey);
+  if (!match || guardId(row.logicalKey) !== row.$id) return false;
+  const seconds = authWindows.get(match[1]);
+  const end = (Number(match[2]) + 1) * seconds * 1000;
+  const cutoff = nowMs - ORPHAN_GRACE_MS;
+  return Number.isSafeInteger(end) && end < cutoff && Date.parse(row.createdAt) < cutoff;
+}
+
+async function authWindowStage(tables, nowMs, now, withinBudget) {
+  const previous = await cursor(tables, "auth-windows");
+  const queries = afterRowId([Query.startsWith("logicalKey", "auth-rate:"), Query.orderAsc("$id"), Query.limit(PAGE_SIZE)], previous);
+  const { rows } = await tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.guards, queries });
+  let last = previous;
+  let removed = 0;
+  for (const row of rows) {
+    if (!withinBudget()) break;
+    if (expiredAuthWindow(row, nowMs)) {
+      const deleted = await transaction(tables, async transactionId => {
+        const key = { databaseId: DATABASE_ID, tableId: TABLE.guards, rowId: row.$id, transactionId };
+        const current = await optional(() => tables.getRow(key));
+        if (!expiredAuthWindow(current, nowMs) || current.version !== row.version ||
+            current.counter !== row.counter || current.$updatedAt !== row.$updatedAt) return false;
+        await tables.deleteRow(key);
+        return true;
+      });
+      if (deleted) removed++;
+    }
+    last = row.$id;
+  }
+  const complete = rows.length < PAGE_SIZE && (!rows.length || last === rows.at(-1).$id);
+  await saveCursor(tables, "auth-windows", complete ? undefined : last, now);
+  return removed;
+}
+
+// Age each detail independently. A date correction to the parent must never
+// extend the lifetime of an upload, comment or private salary.
+async function ageDetails({ tables, storage, tableId, cutoff, withinBudget }) {
+  const salary = tableId === TABLE.salaries;
+  const receipt = tableId === TABLE.receipts;
+  const field = salary ? "month" : "createdAt";
+  const eligible = row => salary
+    ? /^\d{4}-(0[1-9]|1[012])$/.test(row.month) && row.month < cutoff
+    : Date.parse(row.createdAt) < Date.parse(cutoff);
+  const page = await tables.listRows({ databaseId: DATABASE_ID, tableId,
+    queries: [Query.lessThan(field, cutoff), Query.orderAsc("$id"), Query.limit(PAGE_SIZE)] });
+  let removed = 0;
+  for (const candidate of page.rows) {
+    if (!withinBudget()) break;
+    const rowId = candidate.$id;
+    if (!eligible(candidate)) throw new Error("Invalid expiration candidate.");
+    if (receipt) {
+      // The content stage commits logical expiry and a durable file cleanup first.
+      if (candidate.contentState === "available") continue;
+      await finishCleanup(tables, storage, rowId);
+    }
+    const deleted = await transaction(tables, async transactionId => {
+      const scope = { databaseId: DATABASE_ID, transactionId };
+      const current = await optional(() => tables.getRow({ ...scope, tableId, rowId }));
+      if (!current || !eligible(current) || current[field] !== candidate[field] ||
+          current.ownerId !== candidate.ownerId || current.expenseId !== candidate.expenseId ||
+          current.householdId !== candidate.householdId) return false;
+      if (salary && rowId !== "ps_" + createHash("sha256").update(current.ownerId + ":" + current.month).digest("hex").slice(0, 32)) {
+        throw new Error("Unexpected salary identity.");
+      }
+      if (receipt) {
+        if (!["user-deleted", "retention-expired"].includes(current.contentState) ||
+            receiptFileId(current) !== receiptFileId(candidate)) return false;
+        const marker = await optional(() => tables.getRow({ ...scope, tableId: TABLE.guards, rowId: guardId("receipt-cleanup:" + rowId) }));
+        if (marker) return false;
+      }
+      const linked = [
+        [TABLE.outcomes, [Query.equal("resourceId", rowId)]],
+        ...(receipt ? [
+          [TABLE.audits, [Query.equal("aggregateType", "receipt"), Query.equal("aggregateId", rowId)]],
+          [TABLE.notifications, [Query.equal("entityType", "receipt"), Query.equal("entityId", rowId)]],
+        ] : []),
+      ];
+      const allowed = salary ? ["save-personal-salary"] : receipt ? ["upload-receipt", "remove-receipt"] : ["create-expense-comment"];
+      for (const [childTable, queries] of linked) {
+        const children = await tables.listRows({ ...scope, tableId: childTable, queries: [...queries, Query.limit(PAGE_SIZE)] });
+        for (const child of children.rows) {
+          if ((childTable === TABLE.outcomes && (child.resourceId !== rowId || !allowed.includes(child.commandType) ||
+                (salary && child.actorId !== current.ownerId))) ||
+              (childTable !== TABLE.outcomes && child.householdId !== current.householdId)) {
+            throw new Error("Unexpected reference to expiring detail.");
+          }
+          await tables.deleteRow({ ...scope, tableId: childTable, rowId: child.$id });
+        }
+        // Leave the source in place until the final batch has been drained.
+        if (children.rows.length === PAGE_SIZE) return false;
+      }
+      await tables.deleteRow({ ...scope, tableId, rowId });
+      return true;
+    });
+    if (deleted) removed++;
+  }
+  return removed;
+}
+
+// Only recognize known deterministic identities. Both pre-avatar and current
+// uploads use the command's digest, with different prefix lengths.
+export function receiptGuardTarget(row, cutoff) {
+  if (!row || typeof row.logicalKey !== "string" || row.counter !== 0 ||
+      guardId(row.logicalKey) !== row.$id || !(Date.parse(row.createdAt) < Date.parse(cutoff))) return;
+  const count = /^receipt-count:([\w.-]{1,36})$/.exec(row.logicalKey);
+  if (count && !row.ownerValue) return { expenseId: count[1] };
+  const command = /^receipt-command:c_([a-f0-9]{34})$/.exec(row.logicalKey);
+  if (!command || !/^[a-f0-9]{64}$/.test(row.ownerValue) || row.version !== 0) return;
+  const full = command[1], short = full.slice(0, 28);
+  return { outcome: "c_" + full, receipts: ["r_" + full, "r_" + short],
+    reservations: ["q_" + full, "q_" + short], files: ["f_" + full, "receipt_" + short] };
+}
+
+async function receiptGuardStage({ tables, storage, now, cutoff, withinBudget }) {
+  const previous = await cursor(tables, "receipt-guards");
+  const queries = afterRowId([Query.startsWith("logicalKey", "receipt-"), Query.orderAsc("$id"), Query.limit(PAGE_SIZE)], previous);
+  const { rows } = await tables.listRows({ databaseId: DATABASE_ID, tableId: TABLE.guards, queries });
+  let last = previous;
+  let removed = 0;
+  for (const candidate of rows) {
+    if (!withinBudget()) break;
+    const target = receiptGuardTarget(candidate, cutoff);
+    if (target) {
+      const deleted = await transaction(tables, async transactionId => {
+        const scope = { databaseId: DATABASE_ID, transactionId };
+        const get = (tableId, rowId) => optional(() => tables.getRow({ ...scope, tableId, rowId }));
+        const any = async (tableId, key, id) => (await tables.listRows({
+          ...scope, tableId, queries: [Query.equal(key, id), Query.limit(1)],
+        })).rows.length > 0;
+        const row = await get(TABLE.guards, candidate.$id);
+        if (!receiptGuardTarget(row, cutoff) || row.version !== candidate.version ||
+            row.$updatedAt !== candidate.$updatedAt || row.ownerValue !== candidate.ownerValue) return false;
+        if (target.expenseId) {
+          if (await get(TABLE.expenses, target.expenseId) ||
+              await any(TABLE.receipts, "expenseId", target.expenseId) ||
+              await any(TABLE.reservations, "expenseId", target.expenseId)) return false;
+        } else {
+          if (await get(TABLE.outcomes, target.outcome)) return false;
+          for (const id of target.receipts) {
+            if (await get(TABLE.receipts, id) || await get(TABLE.guards, guardId("receipt-cleanup:" + id))) return false;
+          }
+          for (const id of target.reservations) if (await get(TABLE.reservations, id)) return false;
+          for (const fileId of target.files) {
+            try {
+              await storage.getFile({ bucketId: BUCKET_ID, fileId });
+              return false;
+            } catch (error) {
+              if (!isNotFound(error) || error.type !== "storage_file_not_found") throw error;
+            }
+          }
+        }
+        await tables.deleteRow({ ...scope, tableId: TABLE.guards, rowId: candidate.$id });
+        return true;
+      });
+      if (deleted) removed++;
+    }
+    last = candidate.$id;
+  }
+  await saveCursor(tables, "receipt-guards", rows.length < PAGE_SIZE && (!rows.length || last === rows.at(-1).$id) ? undefined : last, now);
+  return removed;
 }
 
 async function terminalReservationStage({ tables, nowMs, now }) {
@@ -882,15 +1141,22 @@ export async function runMaintenance({ tables, storage, now = new Date(), log = 
   try {
     const result = {};
     const expenseCutoff = retainedExpenseDateCutoff(now);
+    await resumeCleanup(tables, storage, withinBudget);
     result.retention = await retentionStage({ tables, storage, now: nowIso, cutoff: retainedReceiptCutoff(now), withinBudget });
     if (withinBudget()) result.notifications = await notificationRetentionStage({ tables, now: nowIso, cutoff: retainedNotificationCutoff(now), withinBudget });
     if (withinBudget()) result.reservations = await staleReservationStage({ tables, storage, now: nowIso, withinBudget });
     if (withinBudget()) result.personalExpenses = await personalExpenseRetentionStage({ tables, now: nowIso, cutoffDate: expenseCutoff, withinBudget });
     if (withinBudget()) result.householdExpenses = await householdExpenseRetentionStage({ tables, storage, now: nowIso, cutoffDate: expenseCutoff, withinBudget });
     if (withinBudget() && result.householdExpenses !== undefined) result.expenseCleanupComplete = await verifyExpenseCutoff(tables, expenseCutoff, nowIso);
+    const detailScope = { tables, storage, withinBudget, cutoff: retainedReceiptCutoff(now) };
+    if (withinBudget()) result.oldSalaries = await ageDetails({ ...detailScope, tableId: TABLE.salaries, cutoff: expenseCutoff.slice(0, 7) });
+    if (withinBudget()) result.oldComments = await ageDetails({ ...detailScope, tableId: TABLE.comments });
+    if (withinBudget()) result.oldReceiptDetails = await ageDetails({ ...detailScope, tableId: TABLE.receipts });
     if (withinBudget()) result.orphans = await orphanStage({ tables, storage, nowMs, now: nowIso, withinBudget });
     if (withinBudget()) result.avatarOrphans = await avatarOrphanStage({ tables, storage, nowMs, now: nowIso, withinBudget });
-    if (withinBudget()) result.quota = await quotaStage({ tables, now: nowIso });
+    if (withinBudget()) result.quota = await quotaStage({ tables, now: nowIso, withinBudget });
+    if (withinBudget()) result.expiredAuthWindows = await authWindowStage(tables, nowMs, nowIso, withinBudget);
+    if (withinBudget()) result.obsoleteReceiptGuards = await receiptGuardStage({ ...detailScope, now: nowIso });
     if (withinBudget()) result.terminalReservations = await terminalReservationStage({ tables, nowMs, now: nowIso });
     if (result.quota?.projectBytes >= WARNING_BYTES) log(`Receipt project usage warning: ${result.quota.projectBytes} bytes.`);
     return { status: "completed", cutoff: retainedNotificationCutoff(now), expenseCutoff, elapsedMs: Date.now() - startedAt, ...result };

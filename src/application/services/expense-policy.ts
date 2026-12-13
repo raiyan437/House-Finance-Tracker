@@ -57,6 +57,7 @@ export function financialFingerprint(
     expenseDate: expense.expenseDate,
     payment: expense.payment,
     ...(expense.payment.method === "card" ? { cardAssociationIdentity } : {}),
+    createdAt: expense.createdAt,
     deleted: Boolean(expense.deletedAt),
   };
 }

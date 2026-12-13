@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createAppwriteReadRepositories, settlementPairKey } from "./read-repositories.server";
 import { InMemoryTablesReader } from "./in-memory-tables-reader.helper";
+import { commandOutcomeRowId } from "../ids";
+import { commandId } from "@/domain/shared/identifiers";
 import type { UserId } from "@/domain/shared/identifiers";
 
 const INSTANT = "2026-08-20T10:15:30.123Z";
@@ -12,6 +14,14 @@ function repositories(reader: InMemoryTablesReader) {
 }
 
 describe("Appwrite read repositories", () => {
+  it("normalizes the stored offset before replaying a command", async () => {
+    const reader = new InMemoryTablesReader();
+    const descriptor = { actorId: ACTOR, commandType: "create-expense" as const, commandId: commandId("c1"), intentDigest: "digest" };
+    reader.seed("command_outcomes", [{ $id: commandOutcomeRowId(descriptor), ...descriptor,
+      resourceId: "expense", completedAt: "2026-08-20T16:15:30.123+06:00" }]);
+    expect(await repositories(reader).commandOutcomes.get(descriptor)).toMatchObject({ completedAt: INSTANT });
+  });
+
   it("resolves the actor profile with the authoritative Auth email and hides other full profiles", async () => {
     const reader = new InMemoryTablesReader();
     reader.seed("profiles", [

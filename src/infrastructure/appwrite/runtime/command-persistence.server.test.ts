@@ -18,7 +18,7 @@ import { basisPoints } from "@/domain/money/basis-points";
 import { expenseRelevantIntentDigest } from "@/application/expenses/backdated-expense-confirmation";
 import { allocateManualExpense } from "@/domain/expenses/manual-expense";
 import { MANUAL_SOURCE_JSON_MAX_CHARACTERS } from "../schema/definitions";
-import { serializeManualExpenseSource } from "./command-context.server";
+import { AppwriteCommandContext, serializeManualExpenseSource } from "./command-context.server";
 import type { SettlementRecord } from "@/domain/settlements/settlement-types";
 import { HouseFinanceApplication } from "@/application/services/application-services";
 
@@ -312,7 +312,58 @@ describe("trusted Appwrite command kernel", () => {
     });
   });
 
+  it("scopes historical membership reads before mapping and rejects wrong-scope provider results", async () => {
+    const context = new AppwriteCommandContext(createInMemoryTablesDB(reader).tablesDB as unknown as TablesDB);
+    const here = [...reader.table("memberships"), membershipRow(membershipRowId(HH, ALEX), HH, ALEX, "member", "former")];
+    const elsewhere = Array.from({ length: 5001 }, (_, i) => ({ $id: "foreign-" + i, householdId: "other" }));
+    reader.seed("memberships", [...elsewhere, ...here]);
+    const members = await context.householdMemberships(reader, HH);
+    expect(members).toHaveLength(here.length);
+    expect(members).toContainEqual(expect.objectContaining({ userId: ALEX, status: "former" }));
+    const wrongScope = {
+      getRow: reader.getRow.bind(reader),
+      listRowsBounded: reader.listRowsBounded.bind(reader),
+      listRows: async () => reader.table("memberships"),
+    };
+    await expect(context.householdMemberships(wrongScope, HH)).rejects.toMatchObject({ code: "MALFORMED_PERSISTED_DATA" });
+    reader.seed("memberships", [{ $id: "broken", householdId: HH }]);
+    await expect(context.householdMemberships(reader, HH)).rejects.toMatchObject({ code: "MALFORMED_PERSISTED_DATA" });
+  });
+
+  it("rejects a stale household ID and cancels the transaction", async () => {
+    await expect(persistence.removeHouseholdMember({
+      householdId: householdId("other"), actorId: LEADER, targetId: JOHN, auditEvent: audit("stale", LEADER, "removed"),
+    })).rejects.toMatchObject({ code: "HOUSEHOLD_STATE_CHANGED" });
+    expect(reader.table("audit_events")).toHaveLength(0);
+  });
+
+  it("blocks household deletion for individually nonzero former members", async () => {
+    const former = [ALEX, DANA].map(id => membershipRow(membershipRowId(HH, id), HH, id, "member", "former"));
+    reader.seed("memberships", [...reader.table("memberships"), ...former]);
+    reader.seed("carried_expense_balances", [ALEX, DANA].map((memberId, i) => ({
+      $id: "carry" + i, memberId, householdId: HH, amountPoisha: i ? "-100" : "100",
+    })));
+    await expect(persistence.deleteHousehold({
+      householdId: HH, actorId: LEADER, auditEvent: audit("close", LEADER, "deleted"), joinRequestAuditIdBase: auditEventId("close-requests"),
+    })).rejects.toMatchObject({ code: "CONFLICT" });
+    expect(reader.table("carried_expense_balances")).toHaveLength(2);
+    expect(await reader.getRow("households", HH)).toMatchObject({ deletedAt: null });
+  });
+
   describe("join-request lifecycle", () => {
+    it("reactivates a former leader as a member without duplicating their row", async () => {
+      const key = membershipRowId(HH, ALEX);
+      reader.seed("memberships", [...reader.table("memberships"), membershipRow(key, HH, ALEX, "leader", "former")]);
+      await persistence.acceptJoinRequest({
+        joinRequestId: joinRequestId("j_req1"), actorId: LEADER, resolvedAt: T1,
+        auditEvent: audit("a_return", LEADER, "accepted"),
+      });
+      expect(await reader.getRow("memberships", key)).toMatchObject({
+        role: "member", status: "active", joinedAt: T1, leftAt: null, version: 2,
+      });
+      expect(reader.table("memberships").filter(row => row.userId === ALEX)).toHaveLength(1);
+    });
+
     it("accepts a pending request and sends exact accepted/member-joined recipients", async () => {
       await persistence.acceptJoinRequest({
         joinRequestId: joinRequestId("j_req1"),

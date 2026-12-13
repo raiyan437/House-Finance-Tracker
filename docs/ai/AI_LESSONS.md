@@ -1,5 +1,10 @@
 # AI Lessons
 
+## 2026-12-13 — Retrying commands and checking recovery
+
+- A successful household transition can invalidate the next request's preconditions. Look up the committed result for the same actor, command and intent before consulting mutable state. Validate stored timestamps through the same provider conversion during normal reads and conflict recovery.
+- Check recovery inventory independently of the archive's manifest. Compare actual destination rows, file hashes and per-member balances. A released Appwrite maintenance lease can have an empty owner string and a zero counter. An empty owner by itself cannot prove the worker has stopped.
+
 ## 2026-12-08 — Optional Card columns in Appwrite Personal reads
 
 - A cardless row can come back from Appwrite with an empty Card ID and a null snapshot. Normalize that pair to absence while keeping incomplete Card references invalid. Provider and browser fixtures should put both cardless and Card-linked rows in the same month and exercise editing with No card selected.

@@ -340,7 +340,7 @@ export function SettlementsPageClient() {
 
       </div>
       <section aria-labelledby="history-heading" className="space-y-4">
-        <div><h2 className="panel-title" id="history-heading">History</h2><p className="compact-caption mt-1 text-text-muted">Completed household settlement records.</p></div>
+        <div><h2 className="panel-title" id="history-heading">History</h2><p className="compact-caption mt-1 text-text-muted">The current month and the previous two months. Older payments still count toward balances.</p></div>
         <History items={view.history} />
       </section>
     </PageContainer>

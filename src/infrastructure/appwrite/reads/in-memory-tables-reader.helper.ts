@@ -24,7 +24,9 @@ function parseQueries(queries: readonly string[]): ParsedQuery[] {
 
 function matchesFilters(row: AppwriteRow, parsed: readonly ParsedQuery[]): boolean {
   for (const query of parsed) {
-    if (query.method === "equal" && query.attribute && query.values) {
+    if (query.method === "startsWith" && query.attribute && query.values) {
+      if (!String(row[query.attribute]).startsWith(String(query.values[0]))) return false;
+    } else if (query.method === "equal" && query.attribute && query.values) {
       const allowed = query.values.map((value) => String(value));
       if (!allowed.includes(String(row[query.attribute]))) return false;
     } else if (query.method === "isNull" && query.attribute) {
@@ -92,7 +94,9 @@ export class InMemoryTablesReader implements TablesReader {
     const parsed = parseQueries(queries);
     let limit = Number.POSITIVE_INFINITY;
     let cursorAfter: string | undefined;
+    let offset = 0;
     for (const query of parsed) {
+      if (query.method === "offset" && query.values?.length) offset = Number(query.values[0]);
       if (query.method === "limit" && query.values?.length) limit = Number(query.values[0]);
       if (query.method === "cursorAfter" && query.values?.length) cursorAfter = String(query.values[0]);
     }
@@ -130,7 +134,7 @@ export class InMemoryTablesReader implements TablesReader {
       const index = merged.findIndex((row) => row.$id === cursorAfter);
       if (index >= 0) merged = merged.slice(index + 1);
     }
-    return merged.slice(0, limit);
+    return merged.slice(offset, offset + limit);
   }
 
   async listRowsBounded(tableId: string, queries: readonly string[] = [], maxRows: number): Promise<readonly AppwriteRow[]> {

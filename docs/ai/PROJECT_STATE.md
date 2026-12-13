@@ -1,5 +1,29 @@
 # Project State
 
+## Rolling retention and operator cleanup, 2026-12-13
+
+The owner authorized the cleanup and directed that all code stay local. The [retention work](work/ACTIVE_PLAN.md#rolling-retention-and-verified-appwrite-cleanup--13-december-2026) covers the eleven follow-up findings. Both the Site and the scheduled Function still run the previous versions. Production schema, schedule, service availability, access and billing stayed unchanged. The existing hourly worker continues its previous cleanup. Automatic enforcement of the expanded policy requires a future release.
+
+The operator removed 177 verified nonfinancial rows in five Appwrite transactions. Every member’s integer-poisha balance matched the original ledger after each transaction and at final reconciliation. The four confirmed settlements, including two September payments, and all carried balances are necessary ledger inputs. No expenses, salaries, files, accounts, memberships or payments were removed. Verified manual before and after copies are stored privately outside Git. The earlier copy contains the removed data. A hosted restore exercise and ongoing backup schedule remain separate.
+
+## Local production and Appwrite remediation, 2026-12-13
+
+The [implementation record](work/ACTIVE_PLAN.md#production-and-appwrite-remediation) covers all 27 audit items, including the approved rejoin rule. The working tree includes Site, maintenance Function and operator-tool changes compatible with Schema V12. Live checks were read-only. No new deployment was activated. Production rollout, isolated Appwrite recovery verification and observation of the updated scheduled worker remain outstanding.
+
+## Appwrite Site hotfix — Cardless Personal expense reads, 2026-12-08
+
+The live Site `6b1843c8b59972d549c4` treats an empty Appwrite Card ID with a null snapshot as a cardless expense. The affected signed-in December view again shows its existing cardless and Card-linked entries. All 18 production account-month replays, 24 production HTTP probes, and the before-and-after Household ledger check passed. Fixtures preserve exact totals and strict Card validation, and cover both offset timestamps and the cardless Edit path. [Production rollout record](work/ACTIVE_PLAN.md#completed-urgent-production-hotfix--cardless-personal-expense-reads-2026-12-08)
+
+## Appwrite Site hotfix — Personal page load failure, 2026-12-08
+
+The live Site `6b183d3c2962dcf56bc4` normalizes Appwrite creation timestamps before validating them as domain instants. A read-only replay across all five active household members and the three allowed months went from 14 of 15 successful reads to 15 of 15. The same signed-in production account that showed the error can now load its saved Personal entry and all three months. The exact release tree passed hosted CI, signed-in core feature checks, 24 production HTTP probes and the ledger reconciliation. [Production rollout record](work/ACTIVE_PLAN.md#completed-production-rollout--personal-timestamp-hotfix-2026-12-08)
+
+## Appwrite Site release and Schema V12 — 2026-12-08
+
+Live Site `6b16f6876c07a939dc3e` serves the Personal save fix, optional Cards, Household expense controls, session improvements, and retention-aware financial reads. Exact-source hosted CI and the additive Schema V12 migration passed. Business row counts and the complete Household balance digest matched across the migration. Public routes and anonymous protections returned the expected results from the new deployment.
+
+The repaired hourly worker `6b16f69c4a016542c705` is active. Both scheduled runs returned HTTP 200. They compacted all 26 expired Household expenses into three carry rows. No expired expenses remain, the `2026-10-01` cutoff marker is set, and the complete balance digest matches exactly. The nine linked receipt files and metadata rows are absent, and all seven settlement rows were preserved. The signed-in Personal form passed. The signed-in account has no active household, so a read-only replay against production records verified all five active members’ settlement views and the visible history window before and after cleanup. Post-merge CI is green after a Firefox scroll assertion passed on rerun. [Production rollout record](work/ACTIVE_PLAN.md#completed--combined-appwrite-production-deployment-2026-12-08)
+
 ## Combined Appwrite predeployment recheck — 2026-12-07
 
 The pending candidate passed both clean lockfile installs and audits, lint, TypeScript, both Node 22 builds, 989 Vitest tests, 250 local browser cases, and 66 Appwrite browser fixture checks. All browser tests ran across the configured Chromium, Firefox, and WebKit selections with zero retries. Personal cardless and Card flows passed against fixtures. Production signed-in acceptance remains part of the rollout.

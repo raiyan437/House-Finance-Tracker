@@ -1,5 +1,9 @@
 # Frozen Requirements Register
 
+**REQUIREMENT CHANGE — approved 2026-12-13.** Use the current Asia/Dhaka calendar month and two preceding months. This supersedes indefinite salary and receipt metadata retention. Expire Personal salaries by month, expenses by expense date, notifications by creation, and receipt content, receipt metadata and comments by creation or parent expiration, whichever comes first. Expense snapshots expire with the expense. Remove dependent expense audit and retry records when their source expires. Hide expired spending and completed settlement history at read time, including reports. Preserve pending actions, immutable settlements, locks and exact carried balances internally. Preserve accounts, current avatars, saved Cards, membership, essential guards and independent audit history. Reclaim unreferenced avatars and expired rate windows after 24 hours. Verify timestamp boundaries, redated expenses, partial sweeps, orphan detection and member-level ledger parity. Disclose permanent deletion in the UI.
+
+**REQUIREMENT CHANGE — 2026-12-12.** A former member may reapply. On leader approval, reactivate the existing membership as an ordinary member under the usual capacity and single-household checks. Preserve historical finances and the earlier departure in the audit trail. Begin a new membership period at acceptance. Rejoining cannot unlock changes to settled prior-period debt. Current membership governs live access and retained notifications.
+
 ## Authority and status
 
 This file consolidates the approved product, business, UX, visual, architecture, and quality context supplied on 2026-08-12. It is the repository source of truth for implementation planning. Requirements are frozen: contradictions, security issues, missing financial rules, and behavior changes must be raised before inventing a solution.

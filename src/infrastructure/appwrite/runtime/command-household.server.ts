@@ -6,7 +6,7 @@ import { assertActiveMemberCapacity, assertPendingRequestCapacity, MAX_PENDING_H
 import { type AuditEvent } from "@/domain/records/domain-records";
 import { auditEventId } from "@/domain/shared/identifiers";
 import { membershipRowId } from "../ids";
-import { mapHousehold, mapJoinRequest } from "../reads/mappers.server";
+import { mapHousehold, mapJoinRequest, mapMembership } from "../reads/mappers.server";
 import { runCommandTransaction } from "./tx-runner.server";
 import { CommandGuardEngine } from "./guards.server";
 import { notificationDraft } from "@/application/notifications/notification-policy";
@@ -163,27 +163,30 @@ async createJoinRequest(input: Parameters<AtomicApplicationPersistence["createJo
       await guards.acquire("active-membership", String(request.userId), String(request.userId));
 
       await this.context.stagedRequestUpdate(tablesDB, tx, { ...request, status: "accepted", resolvedAt: input.resolvedAt, resolvedByUserId: input.actorId });
-      await tablesDB.createRow({
-        databaseId: "hft",
-        tableId: TABLE.memberships,
-        rowId: membershipRowId(String(request.householdId), String(request.userId)),
-        data: {
-          householdId: String(request.householdId),
-          userId: String(request.userId),
-          role: "member",
-          status: "active",
-          joinedAt: input.resolvedAt,
-          leftAt: null,
-          statusChangedAt: input.resolvedAt,
-          version: 1,
-        },
-        transactionId: tx.id,
-      });
+      const rowId = membershipRowId(String(request.householdId), String(request.userId));
+      const previous = await tables.getRow(TABLE.memberships, rowId);
+      const identity = { databaseId: "hft", tableId: TABLE.memberships, rowId, transactionId: tx.id };
+      const data = {
+        householdId: request.householdId, userId: request.userId, role: "member", status: "active",
+        joinedAt: input.resolvedAt, leftAt: null, statusChangedAt: input.resolvedAt,
+      };
+      if (previous) {
+        const former = mapMembership(previous);
+        if (former.status !== "former" || former.householdId !== request.householdId || former.userId !== request.userId) {
+          throw new ApplicationError("HOUSEHOLD_STATE_CHANGED", "The previous membership changed.");
+        }
+        const ledger = await this.context.financialContext(tables, request.householdId);
+        this.context.assertExactZeroBalance(ledger.sheet, request.userId, "rejoining");
+        this.context.assertNoPendingSettlement(ledger.settlements, request.userId, "rejoining");
+        await tablesDB.updateRow({ ...identity, data: { ...data, version: Math.max(2, Number(previous.version) + 1) } });
+      } else {
+        await tablesDB.createRow({ ...identity, data: { ...data, version: 1 } });
+      }
       tx.recordStagedOperation();
       await this.context.stageAudit(tablesDB, tx, input.auditEvent);
       const membersAfterJoin = await this.context.activeMemberships(tables, String(request.householdId));
       const actorName = await this.context.notificationName(tables, String(input.actorId));
-      await this.context.stageNotifications(tablesDB, tx, [notificationDraft({ eventKey: String(input.auditEvent.auditEventId), recipientUserId: request.userId, type: "join-request-accepted", title: "Join request accepted", body: `${actorName} accepted your request to join the household`, createdAt: input.resolvedAt as never, householdId: request.householdId, entityType: "household", entityId: request.householdId }), ...this.context.householdNotifications({ eventKey: String(input.auditEvent.auditEventId), actorId: String(input.actorId), householdId: String(request.householdId), type: "member-joined", title: "New household member", body: `${actorName} joined the household`, createdAt: input.resolvedAt, entityType: "membership", entityId: String(request.userId), memberships: membersAfterJoin.filter((member) => member.userId !== request.userId) })]);
+      await this.context.stageNotifications(tablesDB, tx, [notificationDraft({ eventKey: String(input.auditEvent.auditEventId), recipientUserId: request.userId, type: "join-request-accepted", title: "Join request accepted", body: `${actorName} accepted your request to join the household`, createdAt: input.resolvedAt as never, householdId: request.householdId, entityType: "household", entityId: request.householdId }), ...this.context.householdNotifications({ eventKey: String(input.auditEvent.auditEventId), actorId: String(input.actorId), householdId: String(request.householdId), type: "member-joined", title: "New household member", body: `${await this.context.notificationName(tables, String(request.userId))} joined the household`, createdAt: input.resolvedAt, entityType: "membership", entityId: String(request.userId), memberships: membersAfterJoin.filter((member) => member.userId !== request.userId) })]);
         await this.context.stageEnvelopeOutcome(tablesDB, tx, String(input.actorId), { joinRequestId: String(input.joinRequestId) }, String(input.joinRequestId), input.resolvedAt);
         this.context.lastR3StagedOperations.acceptJoinRequest = tx.stagedOperations();
       }),
@@ -215,7 +218,7 @@ async transitionJoinRequest(input: Parameters<AtomicApplicationPersistence["tran
       await guards.release("pending-join", String(request.userId));
       await this.context.stagedRequestUpdate(tablesDB, tx, { ...request, status: input.status, resolvedAt: input.resolvedAt, resolvedByUserId: input.actorId });
       await this.context.stageAudit(tablesDB, tx, input.auditEvent);
-      if (input.status === "rejected") await this.context.stageNotifications(tablesDB, tx, [notificationDraft({ eventKey: String(input.auditEvent.auditEventId), recipientUserId: request.userId, type: "join-request-rejected", title: "Join request rejected", body: `${await this.context.notificationName(tables, String(input.actorId))} rejected your household join request`, createdAt: input.resolvedAt as never, householdId: request.householdId, entityType: "household", entityId: request.householdId })]);
+      if (input.status === "rejected") await this.context.stageNotifications(tablesDB, tx, [notificationDraft({ eventKey: String(input.auditEvent.auditEventId), recipientUserId: request.userId, type: "join-request-rejected", title: "Join request rejected", body: "Your household join request was rejected.", createdAt: input.resolvedAt as never, accountScoped: true })]);
         await this.context.stageEnvelopeOutcome(tablesDB, tx, String(input.actorId), { joinRequestId: String(input.joinRequestId) }, String(input.joinRequestId), input.resolvedAt);
         this.context.lastR3StagedOperations[`join-request-${input.status}`] = tx.stagedOperations();
       }),
@@ -231,7 +234,13 @@ async renameHousehold(input: Parameters<AtomicApplicationPersistence["renameHous
       async () =>
       runCommandTransaction(tablesDB, async ({ tx }) => {
       const tables = this.context.scoped(tablesDB, tx);
-      const { household } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader");
+      // Preserve no-op renames without creating a guard revision or an audit event.
+      if ((await this.context.getAliveHousehold(tables, input.householdId)).name === input.name) {
+        await this.context.requireScopeWithRole(tables, String(input.actorId), "leader", input);
+        return;
+      }
+      await new CommandGuardEngine(tablesDB, tx, input.occurredAt).touch("financial", String(input.householdId));
+      const { household } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader", input);
       if (input.name.trim() !== input.name || input.name.length === 0) {
         throw new ApplicationError("CONFLICT", "The House name must be non-empty and trimmed.");
       }
@@ -265,12 +274,12 @@ async transferLeadership(input: Parameters<AtomicApplicationPersistence["transfe
       runCommandTransaction(tablesDB, async ({ tx }) => {
       const tables = this.context.scoped(tablesDB, tx);
       const guards = new CommandGuardEngine(tablesDB, tx, input.auditEvent.occurredAt);
-      const { household, memberships, actorMembership } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader");
+      await guards.touch("financial", String(input.householdId));
+      const { household, memberships, actorMembership } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader", input);
 
       const target = memberships.find((m) => m.userId === input.targetId && m.status === "active");
       if (!target || target.userId === actorMembership.userId) throw new ApplicationError("NOT_FOUND", "Leadership transfer target not found.");
 
-      await guards.touch("financial", String(household.householdId));
       await guards.transferOwnership("active-leader", String(household.householdId), String(actorMembership.userId), String(input.targetId));
       await this.context.stagedMembershipUpdate(tablesDB, tx, { ...actorMembership, role: "member" }, input.auditEvent.occurredAt);
       await this.context.stagedMembershipUpdate(tablesDB, tx, { ...target, role: "leader" }, input.auditEvent.occurredAt);
@@ -295,11 +304,11 @@ async leaveHousehold(input: Parameters<AtomicApplicationPersistence["leaveHouseh
       runCommandTransaction(tablesDB, async ({ tx }) => {
       const tables = this.context.scoped(tablesDB, tx);
       const guards = new CommandGuardEngine(tablesDB, tx, input.auditEvent.occurredAt);
-      const scope = await this.context.requireScopeWithRole(tables, String(input.actorId), undefined);
+      await guards.touch("financial", String(input.householdId));
+      const scope = await this.context.requireScopeWithRole(tables, String(input.actorId), undefined, input);
       if (scope.actorMembership.role === "leader") {
         throw new ApplicationError("CONFLICT", "Transfer leadership before leaving the household.");
       }
-      await guards.touch("financial", String(scope.household.householdId));
       const context = await this.context.financialContext(tables, String(scope.household.householdId));
       this.context.assertExactZeroBalance(context.sheet, String(input.actorId), "leaving");
       this.context.assertNoPendingSettlement(context.settlements, String(input.actorId), "leaving");
@@ -327,11 +336,11 @@ async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["remo
       runCommandTransaction(tablesDB, async ({ tx }) => {
       const tables = this.context.scoped(tablesDB, tx);
       const guards = new CommandGuardEngine(tablesDB, tx, input.auditEvent.occurredAt);
-      await this.context.requireScopeWithRole(tables, String(input.actorId), "leader");
-      const target = (await this.context.activeMemberships(tables, input.householdId)).find((m) => m.userId === input.targetId);
+      await guards.touch("financial", String(input.householdId));
+      const { memberships } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader", input);
+      const target = memberships.find((m) => m.userId === input.targetId);
       if (!target) throw new ApplicationError("NOT_FOUND", "Household member not found.");
       if (target.role === "leader") throw new ApplicationError("CONFLICT", "The House Leader cannot be removed. Transfer leadership first.");
-      await guards.touch("financial", String(input.householdId));
       const context = await this.context.financialContext(tables, String(input.householdId));
       this.context.assertExactZeroBalance(context.sheet, String(input.targetId), "removing the member");
       this.context.assertNoPendingSettlement(context.settlements, String(input.targetId), "removing the member");
@@ -365,15 +374,19 @@ async removeHouseholdMember(input: Parameters<AtomicApplicationPersistence["remo
       const tables = this.context.scoped(tablesDB, tx);
       const guards = new CommandGuardEngine(tablesDB, tx, input.auditEvent.occurredAt);
       await guards.touch("financial", String(input.householdId));
-      const { household, memberships } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader");
+      const { household, memberships } = await this.context.requireScopeWithRole(tables, String(input.actorId), "leader", input);
       if (household.householdId !== input.householdId) {
         throw new ApplicationError("HOUSEHOLD_STATE_CHANGED", "Your active household changed before deletion.");
       }
 
       const context = await this.context.financialContext(tables, String(household.householdId));
-      for (const member of memberships) {
-        this.context.assertExactZeroBalance(context.sheet, String(member.userId), "deleting the household");
+      const checked = new Set(context.memberships.map(member => member.userId));
+      for (const { memberId, balance } of context.sheet.balances) {
+        if (!checked.delete(memberId) || balance !== 0) {
+          throw new ApplicationError("CONFLICT", "Every current and former member must have an exact zero balance before deletion.");
+        }
       }
+      if (checked.size) throw new ApplicationError("CONFLICT", "The household balance sheet is incomplete.");
       this.context.assertNoPendingSettlement(context.settlements, null, "deleting the household");
 
       for (const carried of context.carriedRows) {

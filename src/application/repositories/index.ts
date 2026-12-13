@@ -86,8 +86,8 @@ export async function readHouseholdExpenseLedger(repository: ExpenseRepository, 
 }
 
 export interface ExpenseCommentRepository {
-  listForExpense(expenseId: ExpenseId): Promise<readonly ExpenseComment[]>;
-  countForExpenses(householdId: HouseholdId, expenseIds: readonly ExpenseId[]): Promise<ReadonlyMap<ExpenseId, number>>;
+  listForExpense(expenseId: ExpenseId, cutoff?: IsoInstant): Promise<readonly ExpenseComment[]>;
+  countForExpenses(householdId: HouseholdId, expenseIds: readonly ExpenseId[], cutoff?: IsoInstant): Promise<ReadonlyMap<ExpenseId, number>>;
 }
 
 export interface SettlementRepository {
@@ -152,7 +152,7 @@ export interface CommandOutcomeRepository {
 
 export interface NotificationRepository {
   listLatestForRecipient(input: Readonly<{ recipientUserId: UserId; cutoff: IsoInstant; limit: number }>): Promise<readonly Notification[]>;
-  listPageForRecipient(input: Readonly<{ recipientUserId: UserId; cutoff: IsoInstant; offset: number; limit: number }>): Promise<readonly Notification[]>;
+  listPageForRecipient(input: Readonly<{ recipientUserId: UserId; cutoff: IsoInstant; offset: number; limit: number; after?: NotificationId }>): Promise<readonly Notification[]>;
   listUnreadForRecipient(input: Readonly<{ recipientUserId: UserId; cutoff: IsoInstant; offset?: number; limit?: number }>): Promise<readonly Notification[]>;
   getForRecipient(notificationId: NotificationId, recipientUserId: UserId): Promise<Notification | undefined>;
 }
